@@ -1,4 +1,4 @@
-"""oil-publish-check 共用内核：字幕解析、OCR、文档特征、规则引擎、同源指纹与案例库读写。
+"""xhs-check 共用内核：字幕解析、OCR、文档特征、规则引擎、同源指纹与案例库读写。
 
 只用 Python 标准库；画面动态依赖 ffmpeg，内置 OCR 依赖 macOS Vision（swiftc 现场编译并缓存）。
 引擎目录只读：规则包 rules/rules.json 运行时不改写；用户数据一律写在 --data-dir。
@@ -24,7 +24,7 @@ from pathlib import Path
 SCHEMA_VERSION = "0.3.0"
 SKILL_DIR = Path(__file__).resolve().parent.parent
 RULES_PATH = SKILL_DIR / "rules" / "rules.json"
-APP = "oil-publish-check"
+APP = "xhs-check"
 PLATFORMS = ["xhs", "douyin", "channels", "bilibili", "youtube", "x"]
 OCR_SWIFT = Path(__file__).resolve().parent / "vision_ocr.swift"
 CST = timezone(timedelta(hours=8))
@@ -86,8 +86,9 @@ def _platform_dir(kind: str) -> Path:
 
 
 def default_data_dir() -> Path:
-    """个人数据空间：--data-dir > OIL_PUBLISH_CHECK_HOME > ~/.oil-publish-check。永不落在引擎目录。"""
-    return Path(os.environ.get("OIL_PUBLISH_CHECK_HOME") or Path.home() / ".oil-publish-check")
+    """个人数据空间：--data-dir > XHS_CHECK_HOME > 旧变量 OIL_PUBLISH_CHECK_HOME > ~/.xhs-check。永不落在引擎目录。"""
+    env = os.environ.get("XHS_CHECK_HOME") or os.environ.get("OIL_PUBLISH_CHECK_HOME")
+    return Path(env) if env else Path.home() / ".xhs-check"
 
 
 class DataDir:
@@ -276,7 +277,7 @@ class Doc:
     """一条待检内容或历史案例的全部可检信号。"""
 
     def __init__(self, title="", desc="", tags="", cues=None, duration=0.0, ocr=None, cover=None,
-                 platform="xhs", published_at=None, account="default"):
+                 platform="xhs", published_at=None, account="default", commercial_mode="organic"):
         self.title, self.desc, self.tags = title or "", desc or "", tags or ""
         self.cues = cues or []
         self.duration = duration or (self.cues[-1][1] if self.cues else 0.0)
@@ -284,6 +285,7 @@ class Doc:
         self.cover = cover  # None 表示未做封面 OCR
         self.platform = platform
         self.account = account
+        self.commercial_mode = commercial_mode or "organic"  # organic / pugongying / unreported，由发布者声明
         self.published_at = published_at
         self.motion = None  # 画面动态测量，只记录
         self._persist = None
@@ -808,7 +810,62 @@ def eval_ops(rule, doc: Doc, ctx) -> dict | None:
     return None
 
 
-DETECTORS = {"trade": eval_trade, "regex": eval_regex, "concept_groups": eval_concept_groups, "family_density": eval_family_density,
+COMMERCIAL_MODES = ["organic", "pugongying", "unreported"]
+
+
+def eval_commercial_mode(rule, doc: Doc, ctx) -> dict | None:
+    """只看发布者声明的合作方式，不从文本猜测商单。"""
+    modes = rule.get("thresholds", {}).get("modes", [])
+    if doc.commercial_mode not in modes:
+        return None
+    return {"metrics": {"commercial_mode": doc.commercial_mode},
+            "samples": [{"scope": "inputs", "t": None, "time_s": None,
+                         "text": f"--commercial-mode {doc.commercial_mode}：小红书商业推广须通过蒲公英报备，"
+                                 "未报备私单（水下商单）属于平台明文高危红线，极易触发限流或违规"}]}
+
+
+# 「没有优惠码」「不用扫码」这类否定在 affirmative 之外再补一层。
+_COMBO_NEG = re.compile(r"(?:没有|没|无|不用|不含|不带|不会|并没有|免去)$")
+
+
+def _combo_hits(rx: re.Pattern, doc: Doc, scopes) -> list[tuple[str, float | None, str]]:
+    hits = []
+    for scope, t, text in _text_scopes(doc, scopes):
+        flat = re.sub(r"\s+", "", text)
+        for m in rx.finditer(flat):
+            clause = re.split(r"[。！？!?；;，,]", flat[:m.start()])[-1]
+            if not affirmative(flat, m.start()) or _COMBO_NEG.search(clause[-4:]):
+                continue
+            hits.append((scope, t, flat[max(0, m.start() - 12):m.end() + 12]))
+            break
+    return hits
+
+
+def eval_signal_combo(rule, doc: Doc, ctx) -> dict | None:
+    """两类信号必须同时成立：任一类单独出现都不告警。字幕之间要求落在 window_s 内。"""
+    th = rule.get("thresholds", {})
+    if doc.commercial_mode in th.get("skip_modes", []):
+        return None
+    groups = rule["signal_groups"]
+    scopes = [s for s in rule["scope"] if s != "ocr"]
+    found = {name: _combo_hits(_rx(pats), doc, scopes) for name, pats in groups.items()}
+    if not all(found.values()):
+        return None
+    window = th.get("window_s")
+    a_name, b_name = list(groups)[:2]
+    pairs = [(x, y) for x in found[a_name] for y in found[b_name]
+             if window is None or x[1] is None or y[1] is None or abs(x[1] - y[1]) <= window]
+    if not pairs:
+        return None
+    samples = []
+    for x in [p[0] for p in pairs] + [p[1] for p in pairs]:
+        item = {"scope": x[0], "t": _fmt_t(x[1]), "time_s": x[1], "text": x[2]}
+        if item not in samples and len(samples) < 6:
+            samples.append(item)
+    return {"metrics": {"pairs": len(pairs), **{f"{k}_hits": len(v) for k, v in found.items()}}, "samples": samples}
+
+
+DETECTORS = {"trade": eval_trade, "commercial_mode": eval_commercial_mode, "signal_combo": eval_signal_combo, "regex": eval_regex, "concept_groups": eval_concept_groups, "family_density": eval_family_density,
              "opening": eval_opening, "persistent_text": eval_persistent,
              "repost_cooldown": eval_ops, "derived_from_throttled": eval_ops, "high_frequency": eval_ops}
 
@@ -845,9 +902,11 @@ def evaluate(rules: dict, doc: Doc, ctx: dict, include_ops: bool = True) -> list
         res = DETECTORS[r["detector"]](r, doc, ctx)
         if res:
             verified = r.get("verified_platforms") or []
-            cap = 85 if r.get("provenance") == "platform_text" and doc.platform in verified else 50
+            cap = 85 if r.get("provenance") in ("platform_text", "platform_policy") and doc.platform in verified else 50
             if r["id"] in (ctx.get("calibrated_rules") or ()):
                 cap = max(cap, 70)
+            elif r.get("confidence_cap_pct"):  # 规则自带上限，只约束未经用户校准的情况
+                cap = min(cap, r["confidence_cap_pct"])
             out.append({"rule_id": r["id"], "detector": r["detector"], "legacy_ids": r.get("legacy_ids", []), "layer": layer_for(r, doc.platform),
                         "evidence_level": r["evidence_level"], "provenance": r.get("provenance", "author_observation"),
                         "confidence_cap_pct": cap,

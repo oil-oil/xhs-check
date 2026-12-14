@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""oil-publish-check 回归测试（标准库 unittest，不跑真实 OCR，只用合成样本）。
+"""xhs-check 回归测试（标准库 unittest，不跑真实 OCR，只用合成样本）。
 
 故障注入：OPC_TEST_RULES=<改坏的 rules.json> 时用该规则库跑，对应测试应失败。
 """
@@ -60,6 +60,21 @@ class Base(unittest.TestCase):
 
 
 class TestPreflight(Base):
+    def test_data_home_env_prefers_new_name_and_keeps_legacy(self):
+        keep = {k: os.environ.pop(k, None) for k in ("XHS_CHECK_HOME", "OIL_PUBLISH_CHECK_HOME")}
+        try:
+            self.assertEqual(core.default_data_dir(), Path.home() / ".xhs-check")
+            os.environ["OIL_PUBLISH_CHECK_HOME"] = str(self.tmp / "old")
+            self.assertEqual(core.default_data_dir(), self.tmp / "old")
+            os.environ["XHS_CHECK_HOME"] = str(self.tmp / "new")
+            self.assertEqual(core.default_data_dir(), self.tmp / "new")
+        finally:
+            for k, v in keep.items():
+                os.environ.pop(k, None)
+                if v is not None:
+                    os.environ[k] = v
+
+
     def test_bilibili_own_brand_link_blocks(self):
         code, r = self.check("--platform", "bilibili", "--title", "AI 剪辑实测",
                              "--desc", "文字版见 https://acme-notes.dev/articles/x")
@@ -711,6 +726,46 @@ class TestPublicEngine(Base):
         code, r = self.check("--srt", str(s))
         item = next(f for f in r["findings"] if f["rule_id"] == "HR-AI-UNATTENDED-PIPELINE")
         self.assertEqual((item["provenance"], item["confidence_cap_pct"]), ("author_observation", 50))
+
+    def test_xhs_unreported_sponsor_blocks_and_pugongying_passes(self):
+        code, r = self.check("--title", "AI 剪辑工具实测", "--commercial-mode", "unreported")
+        self.assertEqual(code, 20)
+        self.assertEqual(r["inputs"]["commercial_mode"], "unreported")
+        item = next(f for f in r["findings"] if f["rule_id"] == "HB-XHS-UNREPORTED-SPONSOR")
+        self.assertEqual((item["layer"], item["provenance"], item["confidence_cap_pct"]), ("hard_block", "platform_policy", 85))
+        self.assertIn("蒲公英报备", item["samples"][0]["text"])
+        for mode in ("pugongying", "organic"):
+            code, r = self.check("--title", "AI 剪辑工具实测", "--commercial-mode", mode)
+            self.assertEqual(code, 0, mode)
+            self.assertEqual(r["inputs"]["commercial_mode"], mode)
+        code, r = self.check("--title", "AI 剪辑工具实测", "--platform", "douyin", "--commercial-mode", "unreported")
+        self.assertNotIn("HB-XHS-UNREPORTED-SPONSOR", self.ids(r))
+
+    def test_xhs_hard_ad_combo_needs_both_signals(self):
+        ad = srt(["这款 AI 写作工具现在有专属福利", "用我的优惠码首月打5折", "大家快去试试，点击链接官网注册"], self.tmp / "ad.srt")
+        code, r = self.check("--srt", str(ad), "--title", "AI 写作工具")
+        self.assertEqual(code, 10)
+        item = next(f for f in r["findings"] if f["rule_id"] == "CW-XHS-HARD-AD-COMBO")
+        self.assertEqual((item["layer"], item["provenance"], item["confidence_cap_pct"]), ("context_warn", "author_observation", 50))
+        self.assertIn("去掉价格/福利与强引导", item["action_hint"])
+        code, r = self.check("--srt", str(ad), "--title", "AI 写作工具", "--commercial-mode", "pugongying")
+        self.assertNotIn("CW-XHS-HARD-AD-COMBO", self.ids(r))
+        code, r = self.check("--srt", str(ad), "--title", "AI 写作工具", "--platform", "douyin")
+        self.assertNotIn("CW-XHS-HARD-AD-COMBO", self.ids(r))
+        self.assertIn("CW-XHS-HARD-AD-COMBO", self.ids(self.check("--title", "限时免费", "--desc", "评论区领教程")[1]))
+
+    def test_xhs_hard_ad_combo_no_false_positive(self):
+        samples = {
+            "oss": ["今天分享一个 GitHub 上的开源工具", "用 Claude 配合它写前端代码", "效果不错，大家快去试试"],
+            "promo_only": ["这个模型最近限时免费", "我测了三个场景，下面看效果"],
+            "cta_only": ["项目地址在 GitHub", "感兴趣的点击链接看看文档"],
+            "negated": ["不要乱放优惠码", "这不是广告，也没有优惠码", "大家快去试试这个开源项目"],
+        }
+        for name, lines in samples.items():
+            s = srt(lines, self.tmp / f"{name}.srt")
+            code, r = self.check("--srt", str(s), "--title", "Claude Code 开源工具分享")
+            self.assertNotIn("CW-XHS-HARD-AD-COMBO", self.ids(r), name)
+            self.assertNotIn("HB-XHS-UNREPORTED-SPONSOR", self.ids(r), name)
 
     def test_extra_whitelist_and_profile_legacy_ids(self):
         prof = dict(PROFILE, extra_whitelist=["fooagent"], legacy_ids={"OLD-RULE-ID": "WL-OWN-SITE-TOPBAR"},

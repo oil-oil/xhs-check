@@ -405,6 +405,8 @@ def channel_sets(rule):
     if "ops" in scopes:
         return [("subtitle", "title")] if rule["detector"] == "repost_cooldown" else [
             ("subtitle",) if rule["detector"] == "derived_from_throttled" else ("ops",)]
+    if scopes == ["inputs"]:
+        return [("inputs",)]  # 只看发布者声明（如 --commercial-mode），历史记录按默认 organic 计
     groups = []
     if "ocr" in scopes:
         groups.append(("ocr", "subtitle") if "subtitle" in scopes else ("ocr",))
@@ -417,14 +419,15 @@ def channel_sets(rule):
 def restrict(doc, channels):
     available = {"subtitle": bool(doc.cues), "title": bool(doc.title), "desc": bool(doc.desc or doc.tags),
                  "ocr": bool(core.regular_frames(doc.ocr)), "cover": bool(core.regular_frames(doc.cover)),
-                 "ops": bool(core.parse_time(doc.published_at))}
+                 "ops": bool(core.parse_time(doc.published_at)), "inputs": True}
     if not all(available[ch] for ch in channels):
         return None
     return core.Doc(title=doc.title if "title" in channels else "",
                     desc=doc.desc if "desc" in channels else "", tags=doc.tags if "desc" in channels else "",
                     cues=doc.cues if "subtitle" in channels else [], duration=doc.duration,
                     ocr=doc.ocr if "ocr" in channels else None, cover=doc.cover if "cover" in channels else None,
-                    platform=doc.platform, published_at=doc.published_at, account=doc.account)
+                    platform=doc.platform, published_at=doc.published_at, account=doc.account,
+                    commercial_mode=doc.commercial_mode)
 
 
 def rule_metrics(rules, cases, corpus_dir, platform="xhs", *, sensitivity=False, docs=None):
@@ -734,9 +737,9 @@ def cmd_propose(a) -> int:
 
 
 def main(argv=None) -> int:
-    p = argparse.ArgumentParser(description="oil-publish-check 发后回灌与校准")
+    p = argparse.ArgumentParser(description="xhs-check 发后回灌与校准")
     p.add_argument("--rules", default=str(core.RULES_PATH))
-    p.add_argument("--data-dir", help="个人数据目录；默认 OIL_PUBLISH_CHECK_HOME 或 ~/.oil-publish-check")
+    p.add_argument("--data-dir", help="个人数据目录；默认 XHS_CHECK_HOME 或 ~/.xhs-check")
     p.add_argument("--profile", help="覆盖 profile.json 路径")
     p.add_argument("--cases", help="覆盖案例库路径（默认 <data-dir>/cases.jsonl）")
     sp = p.add_subparsers(dest="cmd", required=True)

@@ -110,8 +110,8 @@ def cmd_init(a) -> int:
 
 
 def main(argv=None) -> int:
-    p = argparse.ArgumentParser(description="oil-publish-check 首次使用")
-    p.add_argument("--data-dir", help="个人数据目录；默认 OIL_PUBLISH_CHECK_HOME 或 ~/.oil-publish-check")
+    p = argparse.ArgumentParser(description="xhs-check 首次使用")
+    p.add_argument("--data-dir", help="个人数据目录；默认 XHS_CHECK_HOME 或 ~/.xhs-check")
     sp = p.add_subparsers(dest="cmd", required=True)
     sp.add_parser("doctor")
     s = sp.add_parser("init")

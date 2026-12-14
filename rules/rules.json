@@ -1,6 +1,6 @@
 {
   "schema_version": "0.3.0",
-  "rules_version": "0.3.0",
+  "rules_version": "0.4.0",
   "evidence_levels": {
     "平台明文规则": "平台公开规则明文；仅 verified_platforms 中的平台已核当期条款",
     "作者单账号观察": "作者单一 AI 技术账号的案例观察（相关性，非因果，未达 3 个独立异常选题）；用你的数据 recalibrate 前置信度封顶 50%",
@@ -12,7 +12,8 @@
     "author_observation": "作者单账号观察",
     "user_declared": "用户声明",
     "internal_convention": "运营约定",
-    "heuristic": "经验启发"
+    "heuristic": "经验启发",
+    "platform_policy": "平台明文政策"
   },
   "lifecycle": {
     "states": [
@@ -254,6 +255,36 @@
         "xhs"
       ],
       "trade_signal": true
+    },
+    {
+      "id": "HB-XHS-UNREPORTED-SPONSOR",
+      "layer": "hard_block",
+      "lock": true,
+      "title": "小红书未走蒲公英报备的商业推广（水下商单）",
+      "platforms": [
+        "xhs"
+      ],
+      "scope": [
+        "inputs"
+      ],
+      "detector": "commercial_mode",
+      "thresholds": {
+        "modes": [
+          "unreported"
+        ]
+      },
+      "evidence_level": "平台明文规则",
+      "source": "小红书商业合作须通过蒲公英平台报备（蒲公英与社区商业规范），请核当期条款",
+      "rationale": "只看发布者用 --commercial-mode 声明的合作方式，不从文本猜测是否商单。小红书商业推广须通过蒲公英报备，未报备私单（水下商单）属于平台明文高危红线，极易触发限流或违规。",
+      "action_hint": "二选一：走蒲公英报备后再发（改用 --commercial-mode pugongying 复检）；或彻底移除商业利益与硬广卖点，改成纯客观体验后按 organic 复检。",
+      "counterexamples": [
+        "自费购买、无品牌方利益往来的真实体验，按 organic 声明，不触发本条"
+      ],
+      "provenance": "platform_policy",
+      "verified_platforms": [
+        "xhs"
+      ],
+      "confidence_cap_pct": 85
     },
     {
       "id": "CW-REPOST-COOLDOWN",
@@ -542,6 +573,68 @@
       "evidence_level": "作者单账号观察",
       "rationale": "商业话术集中于少数选题，不能按拆条或版本次数重复计票。",
       "action_hint": "删除报价数字、收益和投放段落；保留做产品、做内容的方法论。",
+      "provenance": "author_observation"
+    },
+    {
+      "id": "CW-XHS-HARD-AD-COMBO",
+      "layer": "context_warn",
+      "title": "同时出现优惠福利与强行动号召，像未报备商单或硬广",
+      "platforms": [
+        "xhs"
+      ],
+      "scope": [
+        "title",
+        "desc",
+        "subtitle",
+        "cover"
+      ],
+      "detector": "signal_combo",
+      "signal_groups": {
+        "price_promo": [
+          "优惠码",
+          "折扣码",
+          "邀请码.{0,4}(?:优惠|折扣|立减)",
+          "(?:打|享).{0,2}\\d(?:\\.\\d)?折",
+          "(?<![转曲])\\d(?:\\.\\d)?折(?:优惠|价|券)",
+          "限时(?:免费|特惠|优惠|折扣|特价)",
+          "套餐价",
+          "专属(?:福利|优惠|折扣|价)",
+          "买一送一",
+          "首发价",
+          "(?:免费)?领取试用",
+          "试用名额",
+          "优惠券",
+          "领券",
+          "立减\\d",
+          "满\\d+减"
+        ],
+        "strong_cta": [
+          "快去试试",
+          "赶紧(?:去)?(?:试|冲|买|下单|入手|抢)",
+          "冲[鸭呀]",
+          "点击(?:下方|左下角)?链接",
+          "戳链接",
+          "官网注册",
+          "去官网(?:注册|下单|购买|领)",
+          "评论区(?:领|拿|扣\\d|扣.{0,3}领)",
+          "私信(?:我)?(?:领|拿|获取)",
+          "扫码(?:体验|领|试用|下载|注册)",
+          "链接(?:放|挂)?在(?:简介|评论区|主页)"
+        ]
+      },
+      "thresholds": {
+        "skip_modes": [
+          "pugongying"
+        ],
+        "window_s": 90
+      },
+      "evidence_level": "作者单账号观察",
+      "rationale": "单独提到产品名、GitHub、开源工具，或只说「快去试试」都很正常；只有价格/福利促销和强行动号召同时出现（字幕里相距 90 秒内），才像未报备商单或硬广。否定、警示和反例语境（如「不要乱放优惠码」「没有优惠码」）不计。蒲公英报备笔记不检查本条。",
+      "action_hint": "同时出现优惠福利与强行动号召，容易被系统误判为未报备商单或硬广；如非蒲公英报备笔记，建议去掉价格/福利与强引导，改为从解决具体问题切入。",
+      "counterexamples": [
+        "只分享 Claude、GitHub 开源项目并说「大家快去试试」，没有价格福利，不触发",
+        "「不要乱放优惠码」「这不是广告」等否定或警示语境不计"
+      ],
       "provenance": "author_observation"
     },
     {

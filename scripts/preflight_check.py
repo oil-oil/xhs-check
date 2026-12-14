@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import opc_core as core  # noqa: E402
 
 EXIT = {"PASS": 0, "WARN": 10, "BLOCK": 20}
-PROVENANCE = {"platform_text": "平台明文", "author_observation": "作者单账号观察，非平台规则",
+PROVENANCE = {"platform_text": "平台明文", "platform_policy": "平台明文政策", "author_observation": "作者单账号观察，非平台规则",
               "user_declared": "你在 profile 中声明", "internal_convention": "运营约定，平台阈值未知",
               "heuristic": "经验启发，待你的数据校准"}
 LAYER_ORDER = ["hard_block", "high_risk_empirical", "context_warn", "hypothesis", "falsified_whitelist"]
@@ -25,7 +25,8 @@ def build_doc(a) -> tuple[core.Doc, dict]:
     cues, dur = ([], 0.0)
     if a.srt:
         cues, dur = core.parse_subtitle(a.srt)
-    doc = core.Doc(a.title, a.desc, a.tags, cues, dur, platform=a.platform, published_at=a.publish_at, account=a.account)
+    doc = core.Doc(a.title, a.desc, a.tags, cues, dur, platform=a.platform, published_at=a.publish_at, account=a.account,
+                   commercial_mode=getattr(a, "commercial_mode", "organic"))
     if a.ocr_json:
         doc.ocr = json.loads(Path(a.ocr_json).read_text(encoding="utf-8"))
         if doc.ocr and "weight_s" in doc.ocr[0]:
@@ -144,7 +145,7 @@ def run(a) -> dict:
         "ops_skipped_warning": (f"已用 --no-ops 跳过同源/频率检查，但本片派生自 {parent['id']}（{parent_reason}），"
                                 "结果不能当作全项通过，请去掉 --no-ops 重跑") if ops_skipped_for_derived else None,
         "inputs": {"title": a.title, "account": a.account, "publish_at": a.publish_at, "srt": a.srt, "video": a.video, "cover": a.cover,
-                   "derived_from": a.derived_from, "no_ops": a.no_ops,
+                   "derived_from": a.derived_from, "no_ops": a.no_ops, "commercial_mode": a.commercial_mode,
                    "ocr_interval_s": a.ocr_interval if a.video else None},
         "coverage": {"missing_channels": missing, "ocr_errors": errors, "subtitle_cues": len(doc.cues), "duration_s": round(doc.duration, 1),
                      "ocr_frames": len(doc.ocr) if doc.ocr is not None else None,
@@ -194,7 +195,7 @@ BASELINE_TEXT = {
 def to_md(r: dict) -> str:
     c = r["coverage"]
     channel = {"video_ocr": "视频画面", "cover_ocr": "封面"}
-    scope = {"ocr": "画面", "cover": "封面", "subtitle": "字幕", "title": "标题", "desc": "正文", "ops": "发布记录"}
+    scope = {"ocr": "画面", "cover": "封面", "subtitle": "字幕", "title": "标题", "desc": "正文", "ops": "发布记录", "inputs": "发布声明"}
     missing = "、".join(channel[k] for k in r["missing_channels"]) or "无"
     lines = [f"# 第一步 · 脚本取证 {r['verdict']}（{r['platform']}）", "",
              f"字幕 {c['subtitle_cues']} 条，视频抽帧 {c['ocr_frames'] or 0} 张，未查通道 {missing}。"
@@ -265,9 +266,9 @@ def to_md(r: dict) -> str:
 
 
 def main(argv=None) -> int:
-    p = argparse.ArgumentParser(description="oil-publish-check 发前预检")
+    p = argparse.ArgumentParser(description="xhs-check 发前预检")
     p.add_argument("--platform", default="xhs", choices=core.PLATFORMS + ["all"])
-    p.add_argument("--data-dir", help="个人数据目录（profile.json、cases.jsonl、corpus/）；默认 OIL_PUBLISH_CHECK_HOME 或 ~/.oil-publish-check")
+    p.add_argument("--data-dir", help="个人数据目录（profile.json、cases.jsonl、corpus/）；默认 XHS_CHECK_HOME 或 ~/.xhs-check")
     p.add_argument("--profile", help="覆盖 profile.json 路径")
     p.add_argument("--account", default="default")
     p.add_argument("--dense-edges", action=argparse.BooleanOptionalAction, default=True)
@@ -289,6 +290,8 @@ def main(argv=None) -> int:
     p.add_argument("--publish-at", help="计划发布时间 ISO（默认现在，东八区）")
     p.add_argument("--no-ops", action="store_true", help="跳过同源/频率操作层检查；派生版跳过时报告标 ops_skipped_for_derived")
     p.add_argument("--derived-from", help="母片案例 ID，用于双向同源测量与流程守卫")
+    p.add_argument("--commercial-mode", default="organic", choices=core.COMMERCIAL_MODES,
+                   help="商业合作方式：organic 无商业合作（默认），pugongying 已走蒲公英报备，unreported 未报备私单")
     p.add_argument("--content-type", choices=["ai_demo", "personal_review", "tool_tutorial", "other"], help="题材标注，只记录")
     p.add_argument("--motion", action=argparse.BooleanOptionalAction, default=True, help="--video 时计算画面动态（只记录）")
     p.add_argument("--exclude-case", action="append", help="对照历史时排除指定案例 ID（回测自身时用）")

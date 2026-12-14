@@ -1,19 +1,19 @@
 ---
-name: oil-publish-check
+name: xhs-check
 description: 为 AI 与科技类视频在小红书、抖音、视频号、B 站、YouTube 和 X 发布前做预检，给出风险时间码、最小改法和置信度，并在发后登记数据、用自己的账号校准规则。用户要求发前检查、排查限流或回灌发布数据时使用。不用于剪辑、写稿、做封面或直接发布。
 license: MIT
 compatibility: 快检、校准和 init 只用 Python 3.10+ 标准库，可跨平台；画面动态度需要 ffmpeg 和 ffprobe；内置画面与封面 OCR 需要 macOS、swiftc 和 Vision，其他系统可导入外部 OCR 结果。只在 macOS 实测。
 metadata:
-  version: "0.3.0"
+  version: "0.4.0"
 ---
 
-# oil-publish-check
+# xhs-check
 
 先用脚本取证，再由 AI 对照规则和上下文给出结论。脚本的 PASS、WARN、BLOCK 只说明当前材料触发了哪些条件，不能预言分发结果。以下命令在 Skill 目录执行，Windows 把 `python3` 换成 `py -3`。
 
 ## 数据放在哪里
 
-引擎目录只读。规则包 `rules/rules.json` 运行时不改写，升级 Skill 不会丢数据。个人数据全部在个人数据空间，默认是 `~/.oil-publish-check/`，可用 `--data-dir` 或环境变量 `OIL_PUBLISH_CHECK_HOME` 改到别处：
+引擎目录只读。规则包 `rules/rules.json` 运行时不改写，升级 Skill 不会丢数据。个人数据全部在个人数据空间，默认是 `~/.xhs-check/`，可用 `--data-dir` 或环境变量 `XHS_CHECK_HOME` 改到别处：
 
 - `profile.json`：自家品牌、域名、付费档位、禁止外链的平台、补充白名单、播放分档、冷却时长、规则覆盖。
 - `cases.jsonl` 与 `corpus/`：发后登记的事件和字幕、OCR 语料。
@@ -47,6 +47,7 @@ python3 scripts/preflight_check.py --platform xhs --title "实际标题" --desc 
 
 有录屏、封面或快检告警时，追加 `--video input.mp4 --cover cover.png --save-ocr frames.json --save-cover-ocr cover.json`。非 macOS 系统给 `--video` 只算画面动态度，画面文字改用 `--ocr-json` 和 `--cover-json` 导入外部 OCR 结果，格式见 [预检结构](references/preflight-result.schema.json)。
 
+- 商业合作方式用 `--commercial-mode` 声明，默认 `organic`（无商业合作）。走了蒲公英报备传 `pugongying`，品牌方私下合作、没走蒲公英传 `unreported`。不确定时先问用户，不要替用户猜。
 - 抽帧默认每 3 秒一张，首尾各 15 秒加密到每秒 2 帧。看 missing_channels、失败帧和文字置信度，读不清时核对原画面。
 - 历史只用同平台、同账号、早于目标的发布。`--publish-at` 传 ISO 时间，缺时区按东八区。冷却窗口默认 72 小时，属于运营约定，命中只给 WARN。
 - 派生版传 `--derived-from 母片ID`。同源要看双向：`child_in_parent` 是新版含于母片的比例，`parent_coverage` 是母片被保留的比例，`opening_same_s` 是开头连续相同的秒数。只看第一项，分不出“删掉一半、换了开场”和“几乎没删”。这三项和画面动态 `visual_motion` 只记录，不触发告警。
@@ -59,8 +60,9 @@ python3 scripts/preflight_check.py --platform xhs --title "实际标题" --desc 
 
 遇到 WARN、高风险或冲突项时，按 [盲评与置信度标尺](references/semantic-review-rubric.md) 先独立判交易引导、无人值守批量分发和成绩语境，再对照证据。AI 可以补充脚本漏掉的语义线索，但不能单方面解除 hard_block。
 
-- 每条命中都带 `provenance` 和 `confidence_cap_pct`。作者单账号观察和经验启发类规则，在用户自己校准前置信度最高 50%。只有当期核过平台明文才可到 85%。
+- 每条命中都带 `provenance` 和 `confidence_cap_pct`。作者单账号观察和经验启发类规则，在用户自己校准前置信度最高 50%。只有当期核过平台明文（`platform_text`、`platform_policy`）才可到 85%。
 - hard_block 判 BLOCK，要分清平台明文和用户声明的禁令。站外交易引导在 YouTube 和 X 降为 context_warn。provisional 项标为「暂定高风险（样本不足 3 题，非已证实平台红线）」。
+- **商单与硬广**：小红书 `--commercial-mode unreported` 一律 BLOCK（`HB-XHS-UNREPORTED-SPONSOR`，平台明文政策，置信度上限 85%）：商业推广须走蒲公英报备，未报备私单是平台明文高危红线；改法是先报备，或彻底去掉商业利益和硬广卖点改成纯客观体验。非蒲公英笔记里，只有价格/福利促销与强行动号召同时出现，才提示 `CW-XHS-HARD-AD-COMBO`（作者观察，校准前置信度上限 50%）。只提产品名、GitHub、开源工具，或只说一句「快去试试」，都不算硬广。
 - **克制告警**：只对有明确「行动 + 对象 + 去向」或实证支撑的风险提改动。国内外模型名、开发地址、终端日志、普通平台名和自媒体经历，没有导流指令时一律放行，也不要改成缩写。置信度 ≤25% 且有正常反例的弱观察，不列为必改项。原则和证据强度见 [经验原则](references/principles.md)。
 - 按 [报告模板](references/report-template.md) 交付：时间、原话或画面、风险解释、最省事的改法、置信度及一句依据。报告里写明证据来源，不把作者账号经验说成平台铁律。
 

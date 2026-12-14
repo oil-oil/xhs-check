@@ -1,0 +1,107 @@
+---
+name: oil-publish-check
+description: 为 AI 与科技类视频在小红书、抖音、视频号、B 站、YouTube 和 X 发布前做预检，给出风险时间码、最小改法和置信度，并在发后登记数据、用自己的账号校准规则。用户要求发前检查、排查限流或回灌发布数据时使用。不用于剪辑、写稿、做封面或直接发布。
+license: MIT
+compatibility: 快检、校准和 init 只用 Python 3.10+ 标准库，可跨平台；画面动态度需要 ffmpeg 和 ffprobe；内置画面与封面 OCR 需要 macOS、swiftc 和 Vision，其他系统可导入外部 OCR 结果。只在 macOS 实测。
+metadata:
+  version: "0.3.0"
+---
+
+# oil-publish-check
+
+先用脚本取证，再由 AI 对照规则和上下文给出结论。脚本的 PASS、WARN、BLOCK 只说明当前材料触发了哪些条件，不能预言分发结果。以下命令在 Skill 目录执行，Windows 把 `python3` 换成 `py -3`。
+
+## 数据放在哪里
+
+引擎目录只读。规则包 `rules/rules.json` 运行时不改写，升级 Skill 不会丢数据。个人数据全部在个人数据空间，默认是 `~/.oil-publish-check/`，可用 `--data-dir` 或环境变量 `OIL_PUBLISH_CHECK_HOME` 改到别处：
+
+- `profile.json`：自家品牌、域名、付费档位、禁止外链的平台、补充白名单、播放分档、冷却时长、规则覆盖。
+- `cases.jsonl` 与 `corpus/`：发后登记的事件和字幕、OCR 语料。
+- `baseline_samples.jsonl`：init 导入的基线字幕索引。
+- `calibration/`：校准报告和 `state.json` 统计。
+- `proposals/`：本地生成的脱敏规则提案。
+
+## 首次使用
+
+先静默运行 `python3 scripts/setup.py doctor`，看清当前系统能做哪些检查，以及数据空间里有没有 `profile.json`。已有 profile 时直接进入第一步。没有 profile 时，用一条消息问用户 3 个简短问题，并说明可以回复「先跳过，直接检查当前视频」：
+
+1. 平时主要发哪些平台？默认主平台是不是小红书？
+2. 有没有自家产品或网站？是否需要在 B 站等平台防止外链导流，或者加入白名单避免误报？
+3. 手头有没有 5–10 条历史视频字幕？有的话可以一键建个人基线。
+
+用户选择跳过，或者只回答了一部分，就照常预检当前视频。报告会写明「当前使用参考基线」，自家品牌相关规则列为未启用。用户给了答案后，按答案拼出 init 命令，先预览再写入。没有自家产品，就省略品牌相关参数：
+
+~~~bash
+python3 scripts/setup.py init --srt-dir 我的字幕目录 --platform xhs --brand "我的产品名" --domain "mysite\.com" --blocked-platform bilibili --dry-run
+~~~
+
+预览结果给用户确认后，去掉 `--dry-run` 再执行。init 按内容哈希去重，重复执行不会重复导入。profile 采用合并写入，不覆盖已有字段。字幕少于 5 条时继续使用参考基线。预检本身不写数据目录。
+
+## 第一步　脚本取证
+
+按实际平台、拟发布时间和使用版本核对输入，平台分开跑：
+
+~~~bash
+python3 scripts/preflight_check.py --platform xhs --title "实际标题" --desc "实际正文" --srt input.srt --export-review-pack review
+~~~
+
+有录屏、封面或快检告警时，追加 `--video input.mp4 --cover cover.png --save-ocr frames.json --save-cover-ocr cover.json`。非 macOS 系统给 `--video` 只算画面动态度，画面文字改用 `--ocr-json` 和 `--cover-json` 导入外部 OCR 结果，格式见 [预检结构](references/preflight-result.schema.json)。
+
+- 抽帧默认每 3 秒一张，首尾各 15 秒加密到每秒 2 帧。看 missing_channels、失败帧和文字置信度，读不清时核对原画面。
+- 历史只用同平台、同账号、早于目标的发布。`--publish-at` 传 ISO 时间，缺时区按东八区。冷却窗口默认 72 小时，属于运营约定，命中只给 WARN。
+- 派生版传 `--derived-from 母片ID`。同源要看双向：`child_in_parent` 是新版含于母片的比例，`parent_coverage` 是母片被保留的比例，`opening_same_s` 是开头连续相同的秒数。只看第一项，分不出“删掉一半、换了开场”和“几乎没删”。这三项和画面动态 `visual_motion` 只记录，不触发告警。
+- 派生版不要加 `--no-ops`。若仍跳过，报告会标 `ops_skipped_for_derived: true` 并至少给 WARN。
+- 证据包含未发布素材，只在本地使用。
+
+## 第二步　AI 综合判断
+
+先看全片主线和上下文，再通读 [规则与反例](rules/rules.json) 和取证结果。识别叙述主体、否定和警示、引用、普通界面展示和跨段导流意图。
+
+遇到 WARN、高风险或冲突项时，按 [盲评与置信度标尺](references/semantic-review-rubric.md) 先独立判交易引导、无人值守批量分发和成绩语境，再对照证据。AI 可以补充脚本漏掉的语义线索，但不能单方面解除 hard_block。
+
+- 每条命中都带 `provenance` 和 `confidence_cap_pct`。作者单账号观察和经验启发类规则，在用户自己校准前置信度最高 50%。只有当期核过平台明文才可到 85%。
+- hard_block 判 BLOCK，要分清平台明文和用户声明的禁令。站外交易引导在 YouTube 和 X 降为 context_warn。provisional 项标为「暂定高风险（样本不足 3 题，非已证实平台红线）」。
+- **克制告警**：只对有明确「行动 + 对象 + 去向」或实证支撑的风险提改动。国内外模型名、开发地址、终端日志、普通平台名和自媒体经历，没有导流指令时一律放行，也不要改成缩写。置信度 ≤25% 且有正常反例的弱观察，不列为必改项。原则和证据强度见 [经验原则](references/principles.md)。
+- 按 [报告模板](references/report-template.md) 交付：时间、原话或画面、风险解释、最省事的改法、置信度及一句依据。报告里写明证据来源，不把作者账号经验说成平台铁律。
+
+## 发布后登记
+
+一次发布对应一个 event_id。同一文件重发沿用 asset_id，同题重剪或拆条沿用 topic，派生版加 `--derived-from`。只填有证据的值。
+
+~~~bash
+python3 scripts/record_outcome.py add --id event-a --topic topic-a --platform xhs --title "实际标题" \
+  --published-at "2026-01-01T18:00:00+08:00" --publish-method manual --srt input.srt --ocr-json frames.json
+python3 scripts/record_outcome.py add --id event-a --note-id note-a --receipt-verified --distribution followers_only \
+  --impressions-24h 68 --ctr 0.06 --retention-5s 0.3 --views 9
+~~~
+
+1. 审核轴：登记原始审核码、通知原文、可见性和回执。没有核实的保持未知。
+2. 分发轴：几乎只有粉丝触达记为 followers_only。有非粉触达但同龄曝光明显偏低记为 low_exposure。两者不能混用。缺同龄基线时记 unknown，并加 `--creator-observed-throttled`。
+3. 内容轴：记录观看、CTR、5 秒留存、人均观看时长和互动。多时点快照、流量来源、留存曲线和改题等操作，用 `--snapshot`、`--traffic-sources`、`--retention-curve`、`--op-type` 追加。
+4. 播放分档只读 profile 的 `status_thresholds`。没有配置时，不按播放量猜状态。
+
+## 回灌与校准
+
+~~~bash
+python3 scripts/record_outcome.py import-snapshot --file snapshot.json --platform xhs --dry-run
+python3 scripts/record_outcome.py recalibrate --platform xhs --apply-metrics
+~~~
+
+- 快照先 dry-run 看待核项，确认后再写入。优先按笔记 ID 匹配，标题冲突时保留原记录。
+- 校准只写个人数据空间的 `calibration/`，不改规则包。主表只用有回执、有发布时间的每题首个版本。
+- 独立异常选题少于 3 个或任一分母为空时，冻结建议。候选词只供人工观察，避免多重检验造成过拟合。
+
+## 发现新线索时请用户决定是否贡献
+
+复盘或 recalibrate 中，发现 rules.json 尚未覆盖的新限流线索或强反例时，主动问用户一句：是否愿意把脱敏后的规则提案贡献回公共仓库。用户同意后，把线索概括成抽象的触发结构，再生成本地提案：
+
+~~~bash
+python3 scripts/record_outcome.py propose-rule --rule-id CW-EXAMPLE-SIGNAL --title "一句话描述" --platforms xhs --scope subtitle \
+  --pattern "抽象触发正则" --observation "概括描述，不贴原句" --throttled-topics 3 --ok-topics 20
+~~~
+
+脚本会自动拦截以下内容：标题、事件或笔记 ID、账号、本机路径、链接、具体播放数字、自家品牌、与个人字幕重合 ≥12 字的原句，以及过长的整句模式。检查不通过就不生成文件。提案只写在 `proposals/`，不会上传。必须把提案原文交给用户确认脱敏内容，并获得明确授权后，才能引导或代为提交 PR。用户拒绝或没有回应时，不外传任何内容。
+
+## 接口和验证
+
+`--format json` 输出 [预检结构](references/preflight-result.schema.json)，[事件结构](references/publication-event.schema.json) 定义三轴。退出码：0 为 PASS，10 为 WARN 需人复核，20 为 BLOCK 停下，2 为参数错误，3 为运行失败。修改后运行 `python3 tests/test_preflight.py`。

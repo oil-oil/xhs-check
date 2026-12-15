@@ -21,6 +21,8 @@ import unicodedata
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import desktop_edges
+
 DEFAULT_COOLDOWN_HOURS = 24
 REPOST_DETECTORS = {"repost_cooldown", "duplicate_repost_asset"}
 OPS_DETECTORS = REPOST_DETECTORS | {"derived_from_throttled", "high_frequency"}
@@ -186,6 +188,7 @@ def ocr_video(video: str | Path, interval: float = 3.0, width: int = 1080, fast:
             raise RuntimeError(f"源帧时间戳未对齐，PTS {len(pts)} / JPEG {len(files)}")
         stamps = [int(x) * int(timebase[1]) / int(timebase[2]) for x in pts]
         frames = _run_ocr([{"path": str(f), "time": t} for f, t in zip(files, stamps)], fast)
+        desktop_edges.annotate(files, frames)
         if all_frames:
             for frame, end in zip(frames, stamps[1:] + [duration]):
                 frame.update(regular=True, weight_s=max(0, end - frame["t"]))
@@ -1008,11 +1011,64 @@ def eval_screen_product(rule, doc: Doc, ctx) -> dict | None:
         return {"metrics": {"ocr_segments_s": segments}, "samples": samples}
 
 
-DETECTORS = {"screen_product": eval_screen_product, "trade": eval_trade, "commercial_mode": eval_commercial_mode, "signal_combo": eval_signal_combo, "regex": eval_regex, "concept_groups": eval_concept_groups, "family_density": eval_family_density,
+def eval_desktop_edges(rule, doc, ctx):
+    samples, metrics = [], {}
+    for side, times, total in desktop_edges.persistent_edges(doc.ocr, rule["thresholds"]):
+        label = "左侧" if side == "left" else "底部"
+        metrics[side] = {"times_s": times, "total": total}
+        samples.append({"scope": "ocr", "t": _span(times), "time_s": times[0],
+                        "text": f"{label}疑似常驻图标，{len(times)}/{total} 个采样点。首末之间可能有间断，请人工确认 App。"})
+    if samples:
+        return {"metrics": metrics, "samples": samples}
+
+
+def _screen_time(t):
+    seconds, ms = divmod(round(t * 1000), 1000)
+    return _fmt_t(seconds) + (f".{ms:03d}" if ms else "")
+
+
+def eval_file_source(rule, doc, ctx):
+    groups = {key: _rx(patterns) for key, patterns in rule["signal_groups"].items()}
+    segments, samples = [], []
+    previous = None
+    for frame in sorted(doc.ocr, key=lambda f: f["t"]):
+        if frame.get("error"):
+            previous = None
+            continue
+        labels = [(compact(text), box) for text, box in frame["lines"]]
+        file_ui = any(groups["ui"].fullmatch(text) for text, _ in labels)
+        hits = set()
+        for text, box in labels:
+            if groups["source"].fullmatch(text):
+                hits.add(text)
+            elif groups["app"].fullmatch(text) and box:
+                x, y, w, h = box
+                # 底部居中的普通字幕容易被当成图标提示。
+                edge = x < .08 or (y >= .92 and abs(x + w / 2 - .5) > .15)
+                if w <= .18 and h <= .06 and (file_ui or edge):
+                    hits.add(text)
+        if not hits:
+            previous = None
+            continue
+        t = frame["t"]
+        if previous != hits or t - segments[-1][1] > rule["thresholds"]["max_gap_s"]:
+            segments.append([t, t])
+            samples.append({"scope": "ocr", "time_s": t, "text": "、".join(sorted(hits))})
+        segments[-1][1] = t
+        start = segments[-1][0]
+        samples[-1]["t"] = _screen_time(start) if start == t else f"{_screen_time(start)}–{_screen_time(t)}"
+        previous = hits
+    if samples:
+        return {"metrics": {"ocr_segments_s": segments}, "samples": samples}
+
+
+DETECTORS = {"desktop_edges": eval_desktop_edges, "file_source": eval_file_source,
+             "screen_product": eval_screen_product, "trade": eval_trade, "commercial_mode": eval_commercial_mode, "signal_combo": eval_signal_combo, "regex": eval_regex, "concept_groups": eval_concept_groups, "family_density": eval_family_density,
              "opening": eval_opening, "persistent_text": eval_persistent,
              **dict.fromkeys(OPS_DETECTORS, eval_ops)}
 
-NEEDS = {"ocr": lambda d: bool(regular_frames(d.ocr)), "cover": lambda d: bool(regular_frames(d.cover)),
+NEEDS = {"edges": lambda d: sum("edge_candidates" in f for f in d.ocr or []) >= 3,
+         "ocr": lambda d: bool(regular_frames(d.ocr)), "cover": lambda d: bool(regular_frames(d.cover)),
          "subtitle": lambda d: bool(d.cues)}
 
 

@@ -59,6 +59,75 @@ class Base(unittest.TestCase):
         return {f["rule_id"] for f in r[key]}
 
 
+class TestDesktopScreen(Base):
+    edge = "CW-XHS-DESKTOP-EDGE"
+    source = "CW-XHS-FILE-SOURCE"
+
+    @staticmethod
+    def icons(side, mono=False):
+        size = core.desktop_edges.SIZE
+        rgb = bytearray(3 * size * size)
+        for i in range(9):
+            for x in range(6, 14):
+                for y in range(60 + i * 20, 70 + i * 20):
+                    index = y * size + x if side == "left" else (size - 1 - x) * size + y
+                    rgb[3 * index + (0 if mono else i % 3)] = 255
+        return core.desktop_edges.edge_candidates(bytes(rgb))
+
+    def scan(self, frames, *args):
+        path = self.tmp / "screen.json"
+        path.write_text(json.dumps(frames), encoding="utf-8")
+        return self.check("--ocr-json", str(path), *args)
+
+    def test_persistent_edges(self):
+        for side in ("left", "bottom"):
+            icons = self.icons(side)
+            frames = [dict(t=t, lines=[], edge_candidates=icons) for t in range(0, 15, 3)]
+            code, result = self.scan(frames, "--commercial-mode", "pugongying")
+            self.assertEqual(code, 10)
+            hit = next(f for f in result["findings"] if f["rule_id"] == self.edge)
+            self.assertEqual(hit["metrics"][side]["times_s"], [0, 3, 6, 9, 12])
+            self.assertEqual(hit["provenance"], "platform_policy")
+            self.assertIn("自动隐藏", preflight.to_md(result))
+            self.assertNotIn(self.edge, self.ids(self.scan(frames, "--platform", "douyin")[1]))
+
+    def test_transient_or_plain_toolbar(self):
+        self.assertFalse(self.icons("left", mono=True))
+        icons = self.icons("bottom")
+        for n, total in ((2, 5), (3, 12)):
+            frames = [dict(t=i*3, lines=[], edge_candidates=icons if i < n else {}) for i in range(total)]
+            self.assertEqual(self.scan(frames)[0], 0)
+
+    def test_source_positions_and_segments(self):
+        box = [.4, .3, .09, .03]
+        rows = [(1.25, "• 微 信 文件"), (2, "微信文件"), (3, "普通讨论"),
+                (4, "微信文件"), (5, "飞书文件"), (6, "企业微信", "最近打开")]
+        frames = [dict(t=t, lines=[[x, box] for x in texts]) for t, *texts in rows]
+        frames[0]["regular"] = False
+        frames.append(dict(t=12, lines=[["企业微信", [.01, .4, .07, .02]]]))
+        code, result = self.scan(frames)
+        self.assertEqual(code, 10)
+        hit = next(f for f in result["findings"] if f["rule_id"] == self.source)
+        self.assertEqual(hit["metrics"]["ocr_segments_s"], [[1.25, 2], [4, 4], [5, 5], [6, 6], [12, 12]])
+        self.assertEqual(hit["samples"][0]["time_s"], 1.25)
+        self.assertIn("00:01.250–00:02", preflight.to_md(result))
+        self.assertIn("00:12", preflight.to_md(result))
+        self.assertNotIn(self.source, self.ids(self.scan(frames, "--platform", "bilibili")[1]))
+
+    def test_discussion_and_non_video_channels(self):
+        box = [.4, .4, .1, .03]
+        frames = [dict(t=1, lines=[[s, box] for s in ["今天讨论微信文件管理", "企业微信", "飞书"]]),
+                  dict(t=2, lines=[["企业微信", [.45, .93, .1, .03]]]),
+                  dict(t=3, lines=[["微信文件", box]], error="failed")]
+        cover = self.tmp / "cover.json"
+        cover.write_text(json.dumps([dict(t=0, lines=[["飞书文件", box]])]))
+        code, result = self.scan(frames, "--cover-json", str(cover), "--title", "微信文件",
+                                 "--srt", str(srt(["微信文件", "企业微信"], self.tmp / "demo.srt")))
+        self.assertNotIn(self.source, self.ids(result))
+        self.assertIn(self.edge, {u["rule_id"] for u in result["unchecked"]})
+        self.assertIn("全片排查", preflight.to_md(result))
+
+
 class TestScreenProduct(Base):
     rule_id = "HB-XHS-SCREEN-OFFSITE-PRODUCT"
 

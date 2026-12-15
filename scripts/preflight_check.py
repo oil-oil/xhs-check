@@ -14,6 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import opc_core as core  # noqa: E402
 
 EXIT = {"PASS": 0, "WARN": 10, "BLOCK": 20}
+SCREEN_REVIEW = ("运营首次定位可能不全。发前与重发前必须全片排查画面边缘 Dock 栏和任务栏、所有切屏瞬间、侧栏和文件列表，"
+                 "不要只改被点名的一处。录屏前开启自动隐藏，剪辑时裁掉露出的边栏与顶部菜单栏。")
 PROVENANCE = {"platform_text": "平台明文", "platform_policy": "平台政策或审核回执", "author_observation": "作者单账号观察，非平台规则",
               "user_declared": "你在 profile 中声明", "internal_convention": "运营约定，平台阈值未知",
               "heuristic": "经验启发，待你的数据校准"}
@@ -92,6 +94,10 @@ def run(a) -> dict:
                 f["baseline_note"] = "当前使用参考基线（作者账号聚合值），未建个人基线，只作观察"
     unchecked = [{"rule_id": r["id"], "title": r["title"], "reason": r["disabled_reason"]}
                  for r in rules["rules"] if r.get("disabled_reason") and (a.platform in r.get("platforms", []) or "all" in r.get("platforms", []) or not r.get("platforms"))]
+    check_screen = a.platform in ("xhs", "all")
+    if check_screen and not core.NEEDS["edges"](doc):
+        unchecked.append({"rule_id": "CW-XHS-DESKTOP-EDGE", "title": "桌面边缘",
+                          "reason": "边缘采样不足，请人工复查 Dock 栏和任务栏"})
     if rules["baseline"].get("ops", {}).get("ok_p90") is None:
         unchecked.append({"rule_id": "CW-OPS-FAMILY-DENSITY", "title": "运营词族密度", "reason": "无个人基线，参考基线也缺失"})
     t = core.timer()
@@ -139,6 +145,7 @@ def run(a) -> dict:
         "schema_version": core.SCHEMA_VERSION, "rules_version": rules.get("rules_version"),
         "data_dir": str(dd.root), "profile_loaded": rules["profile_loaded"],
         "baseline_source": baseline_source, "baseline_samples": baseline_n, "unchecked": unchecked,
+        "screen_review": SCREEN_REVIEW if check_screen else None,
         "verdict": verdict, "exit_code": EXIT[verdict], "platform": a.platform,
         "mode": "deep" if core.regular_frames(doc.ocr) else ("partial" if a.cover or a.cover_json or a.ocr_json or a.video else "fast"),
         "missing_channels": missing, "ocr_metadata": metadata, "strict": a.strict,
@@ -206,6 +213,8 @@ def to_md(r: dict) -> str:
              f"同平台同账号有 {c['history_cases']} 条在先发布记录。",
              "下一步由 AI 通读规则与上下文，按证据标尺说明风险、改法和判断置信度。脚本命中不等于限流。",
              BASELINE_TEXT[r["baseline_source"]].format(n=r["baseline_samples"]), ""]
+    if r.get("screen_review"):
+        lines.append(r["screen_review"])
     brand = [u for u in r["unchecked"] if "profile" in u["reason"]]
     other = [u for u in r["unchecked"] if u not in brand]
     if brand:

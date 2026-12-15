@@ -60,7 +60,7 @@ def diagnose(a, hours, published, thresholds):
     median = statistics.median(values) if values else None
     reference = median if median is not None else mean
     ratio = a.views / reference if reference else None
-    notes = ["经验判断，播放量无法证明平台是否限制推荐。"]
+    notes = ["经验判断，播放量无法证明平台是否限制推荐。", preflight.SCREEN_REVIEW]
     if a.under_100:
         notes.append("后台提示「观看数不足 100，暂时无法分析」只说明分析样本不足。")
     if source == "totals" and values:

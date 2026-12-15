@@ -1,6 +1,6 @@
 {
   "schema_version": "0.3.0",
-  "rules_version": "0.8.0",
+  "rules_version": "0.9.0",
   "throttle_diagnosis": {
     "provenance": "heuristic",
     "observe_hours": 2,
@@ -14,7 +14,7 @@
     "作者单账号观察": "作者单一 AI 技术账号的案例观察（相关性，非因果，未达 3 个独立异常选题）；用你的数据 recalibrate 前置信度封顶 50%",
     "用户声明的平台禁令": "你在 profile.json 中声明的平台约定",
     "待验证假设": "合理推断，尚无足够案例支撑",
-    "平台审核回执": "平台明确反馈站外产品导流，具体 OCR 组合为本地判断条件"
+    "平台审核回执": "平台曾反馈站外产品或图标露出，具体检测条件为本地判断"
   },
   "provenance": {
     "platform_text": "平台明文",
@@ -1237,6 +1237,73 @@
       "action_hint": "无需修改。",
       "provenance": "author_observation",
       "yield_to_trade": true
+    },
+    {
+      "id": "CW-XHS-DESKTOP-EDGE",
+      "title": "桌面边缘疑似常驻 Dock 或任务栏图标",
+      "layer": "context_warn",
+      "platforms": [
+        "xhs"
+      ],
+      "scope": [
+        "ocr"
+      ],
+      "provenance": "platform_policy",
+      "evidence_level": "平台审核回执",
+      "verified_platforms": [
+        "xhs"
+      ],
+      "requires": "edges",
+      "detector": "desktop_edges",
+      "thresholds": {
+        "min_frames": 3,
+        "min_ratio": 0.3
+      },
+      "confidence_cap_pct": 50,
+      "rationale": "平台曾指出全程边缘图标露出。重复色块只能定位疑似图标，不能确认品牌或判定违规。",
+      "action_hint": "核对微信、企业微信、飞书、抖音、B 站等图标。录屏前在系统设置开启自动隐藏 Dock 栏或任务栏，后期可在剪辑软件里裁掉左侧栏、底部任务栏与顶部菜单栏。",
+      "counterexamples": [
+        "彩色工具栏也可能命中，确认没有站外图标即可保留。"
+      ]
+    },
+    {
+      "id": "CW-XHS-FILE-SOURCE",
+      "title": "文件列表来源或边缘 App 标签露出",
+      "layer": "context_warn",
+      "platforms": [
+        "xhs"
+      ],
+      "scope": [
+        "ocr"
+      ],
+      "provenance": "platform_policy",
+      "evidence_level": "平台审核回执",
+      "verified_platforms": [
+        "xhs"
+      ],
+      "requires": "ocr",
+      "detector": "file_source",
+      "confidence_cap_pct": 50,
+      "thresholds": {
+        "max_gap_s": 3.5
+      },
+      "signal_groups": {
+        "source": [
+          "(?:来自)?(?:企业微信|微信|飞书)(?:文件夹?|文档|云盘|网盘)",
+          "来自(?:企业微信|微信|飞书)"
+        ],
+        "app": [
+          "企业微信|微信|飞书|抖音|哔哩哔哩|b站"
+        ],
+        "ui": [
+          "最近使用|打开文件|文件来源|文件位置|我的文档|我的云文档|本地文件|最近打开"
+        ]
+      },
+      "rationale": "平台反馈多处画面露出。文件来源标签和边缘图标文字是复核线索，平台未公布禁词表。",
+      "action_hint": "改用空白文档演示，隐藏最近打开列表，遮罩来源列和侧栏图标，逐个复查窗口切换瞬间。",
+      "counterexamples": [
+        "口播、标题、普通讨论和正文中的平台名不触发本条。"
+      ]
     }
   ],
   "changelog": [
@@ -1264,6 +1331,11 @@
       "date": "2026-12-15",
       "rules_version": "0.8.0",
       "change": "新增小红书发后诊断，按发布时长与账号正常播放基线提示疑似静默限流，支持逐帧 OCR 复查。无违规通知不能排除分发异常，经验阈值仅供排查。"
+    },
+    {
+      "date": "2026-12-15",
+      "rules_version": "0.9.0",
+      "change": "新增桌面边缘常驻图标和文件来源画面复核，提示发前与重发前全片排查。"
     }
   ]
 }

@@ -40,6 +40,8 @@ class Diagnosis(unittest.TestCase):
     def test_silent_boundary(self):
         r = self.check("suspected", 10, 80, 360, "--history-views", "700,800,900", "--under-100")
         self.assertEqual(len(r["actions"]), 3)
+        for phrase in ("首次定位可能不全", "Dock", "所有切屏瞬间", "文件列表", "重发前"):
+            self.assertIn(phrase, "".join(r["notes"]))
         self.assertIn("无违规通知不代表没违规", "".join(r["notes"]))
         self.assertIn("--all-frames", r["actions"][0])
         self.check("low", 10, 81, 360, "--baseline-views", "800")

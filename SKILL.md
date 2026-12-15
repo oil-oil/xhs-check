@@ -4,7 +4,7 @@ description: 为 AI 与科技类视频在小红书、抖音、视频号、B 站�
 license: MIT
 compatibility: 快检、校准和 init 只用 Python 3.10+ 标准库，可跨平台；画面动态度需要 ffmpeg 和 ffprobe；内置画面与封面 OCR 需要 macOS、swiftc 和 Vision，其他系统可导入外部 OCR 结果。只在 macOS 实测。
 metadata:
-  version: "0.8.0"
+  version: "0.9.0"
 ---
 
 # xhs-check
@@ -59,6 +59,13 @@ python3 scripts/setup.py init --srt-dir 我的字幕目录 --platform xhs --bran
 按实际平台、拟发布时间和使用版本核对输入，平台分开跑：
 
 **小红书视频发前预检必须传 `--video` 对最终成片抽帧做 OCR，禁止只扫 `--srt` 放行。** 即使口播完全没提产品，画面切到带域名和价格、购买、会员或下载入口的站外商业官网，也可能被小红书判定导流并限流。检查 `HB-XHS-SCREEN-OFFSITE-PRODUCT` 的每段命中，剪除切页段、同时遮罩地址栏和商业落地页，或换空白页演示，再扫新版。若 `missing_channels` 包含 `video_ocr`，预检未完成。内置 OCR 不可用时另跑一次 `--ocr-json` 导入同版成片的外部抽帧结果，两个参数互斥。
+
+**运营首次定位可能不全。发前与重发前必须全片排查，不要只改被点名的一处。** 对照最终成片复查以下位置。
+
+- 画面左侧和底部的 Dock 栏或任务栏。即使没有打开或提及站外 App，常驻图标也可能被点名。录屏前在系统设置开启自动隐藏 Dock 栏或任务栏。已有素材可在剪辑软件里裁掉左侧栏、底部任务栏与顶部菜单栏。
+- 所有切屏瞬间、窗口侧栏和最近打开的文件列表。检查「微信文件」「企业微信」「飞书文件」等来源标签，改用空白文档或遮罩来源列，导出后再查。
+
+内置 `--video` 在 OCR 帧中约每 3 秒取一个边缘样本，最多 120 张。`CW-XHS-DESKTOP-EDGE` 根据固定位置重复的彩色块提示复核，无法识别具体 App。短片、单色图标、快速切屏可能漏检，外部 OCR 缺少边缘特征时须人工看原片。`CW-XHS-FILE-SOURCE` 只检查视频 OCR 的来源标签与界面图标文字，普通讨论不触发。两项均为 WARN，检测条件来自本地经验，平台审核回执未公布通用阈值。
 
 ~~~bash
 python3 scripts/preflight_check.py --platform xhs --title "实际标题" --desc "实际正文" --srt input.srt --video input.mp4 --export-review-pack review

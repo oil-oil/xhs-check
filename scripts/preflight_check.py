@@ -36,7 +36,7 @@ def build_doc(a) -> tuple[core.Doc, dict]:
     elif a.video:
         t = core.timer()
         meta = {}
-        doc.ocr = core.ocr_video(a.video, a.ocr_interval, meta=meta, dense_edges=a.dense_edges)
+        doc.ocr = core.ocr_video(a.video, a.ocr_interval, meta=meta, dense_edges=a.dense_edges, all_frames=a.all_frames)
         timings["video_ocr_s"] = t()
         timings.update(meta)
         doc.duration = meta["duration_s"]
@@ -149,7 +149,7 @@ def run(a) -> dict:
         "inputs": {"title": a.title, "account": a.account, "publish_at": a.publish_at, "srt": a.srt, "video": a.video,
                    "cover": Path(a.cover).name if a.cover else None,
                    "derived_from": a.derived_from, "no_ops": a.no_ops, "commercial_mode": a.commercial_mode,
-                   "ocr_interval_s": a.ocr_interval if a.video else None},
+                   "ocr_interval_s": a.ocr_interval if a.video and not a.all_frames else None},
         "coverage": {"missing_channels": missing, "ocr_errors": errors, "subtitle_cues": len(doc.cues), "duration_s": round(doc.duration, 1),
                      "ocr_frames": len(doc.ocr) if doc.ocr is not None else None,
                      "cover_ocr": bool(core.regular_frames(doc.cover)),
@@ -269,7 +269,7 @@ def to_md(r: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-def main(argv=None) -> int:
+def parser():
     p = argparse.ArgumentParser(description="xhs-check 发前预检")
     p.add_argument("--platform", default="xhs", choices=core.PLATFORMS + ["all"])
     p.add_argument("--data-dir", help="个人数据目录（profile.json、cases.jsonl、corpus/）；默认 XHS_CHECK_HOME 或 ~/.xhs-check")
@@ -282,6 +282,7 @@ def main(argv=None) -> int:
     p.add_argument("--srt", help=".srt 或 .txt")
     video = p.add_mutually_exclusive_group()
     video.add_argument("--video", help="开启视频抽帧 OCR 深检")
+    p.add_argument("--all-frames", action="store_true", help="对 --video 逐帧 OCR，耗时和临时空间随帧数增加")
     p.add_argument("--ocr-interval", type=float, default=3.0)
     video.add_argument("--ocr-json", help="复用已保存的 OCR 结果（--save-ocr 产出）")
     p.add_argument("--save-ocr", help="把本次视频 OCR 结果存成 JSON，供 record_outcome 回灌复用")
@@ -304,7 +305,14 @@ def main(argv=None) -> int:
     p.add_argument("--cases", help="覆盖案例库路径（默认 <data-dir>/cases.jsonl）")
     p.add_argument("--format", default="md", choices=["md", "json"])
     p.add_argument("--out")
+    return p
+
+
+def main(argv=None) -> int:
+    p = parser()
     a = p.parse_args(argv)
+    if a.all_frames and not a.video:
+        p.error("--all-frames 需要 --video")
     if (a.publish_at and not core.parse_time(a.publish_at)) or not 0 < a.ocr_interval < float("inf"):
         p.error("请检查发布时间和抽帧间隔")
     for f in (a.srt, a.video, a.cover, a.ocr_json, a.cover_json):

@@ -155,7 +155,7 @@ def _run_ocr(items: list[dict], fast: bool = False) -> list[dict]:
 
 
 def ocr_video(video: str | Path, interval: float = 3.0, width: int = 1080, fast: bool = False,
-              meta: dict | None = None, dense_edges=True) -> list[dict]:
+              meta: dict | None = None, dense_edges=True, all_frames=False) -> list[dict]:
     """按源帧 PTS 选每桶首帧。加密帧仅供定位，不加入常规帧占比。"""
     if not 0 < interval < float("inf"):
         raise ValueError("抽帧间隔必须为有限正数")
@@ -165,6 +165,8 @@ def ocr_video(video: str | Path, interval: float = 3.0, width: int = 1080, fast:
     select = f"isnan(prev_selected_t)+gt(floor(t/{interval}),floor(prev_selected_t/{interval}))"
     if dense_edges:
         select += f"+(lt(t,15)+gte(t,{duration-15}))*gt(floor(t*2),floor(prev_selected_t*2))"
+    if all_frames:
+        select = "1"
     vf = f"select='{select}',scale='min({width},iw)':-2,showinfo=checksum=0"
     with tempfile.TemporaryDirectory(prefix="opc-frames-") as dest:
         for mode, extra in [("videotoolbox", ["-hwaccel", "videotoolbox"]), ("software", [])]:
@@ -184,6 +186,13 @@ def ocr_video(video: str | Path, interval: float = 3.0, width: int = 1080, fast:
             raise RuntimeError(f"源帧时间戳未对齐，PTS {len(pts)} / JPEG {len(files)}")
         stamps = [int(x) * int(timebase[1]) / int(timebase[2]) for x in pts]
         frames = _run_ocr([{"path": str(f), "time": t} for f, t in zip(files, stamps)], fast)
+        if all_frames:
+            for frame, end in zip(frames, stamps[1:] + [duration]):
+                frame.update(regular=True, weight_s=max(0, end - frame["t"]))
+            if meta is not None:
+                meta.update(sample_mode=mode, timestamp_source="source_pts", duration_s=duration,
+                            dense_edges=False, all_frames=True, regular_frames=len(frames))
+            return frames
         buckets = set()
         for fr in frames:
             bucket = int((fr["t"] + 1e-8) / interval)

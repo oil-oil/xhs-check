@@ -567,7 +567,8 @@ class TestV021(Base):
         fake = [{"t": i * 3.0, "regular": True, "weight_s": 3.0, "confidence": [.9],
                  "lines": [["今天讲前端组件写法", [.1, .5, .8, .02]]]} for i in range(7)]
 
-        def ocr(video, interval, meta=None, dense_edges=True):
+        def ocr(video, interval, meta=None, dense_edges=True, all_frames=False):
+            self.assertFalse(all_frames)
             meta.update(duration_s=20.0)
             return fake
         out = self.tmp / "pre.json"

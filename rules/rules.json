@@ -1,6 +1,14 @@
 {
   "schema_version": "0.3.0",
-  "rules_version": "0.7.0",
+  "rules_version": "0.8.0",
+  "throttle_diagnosis": {
+    "provenance": "heuristic",
+    "observe_hours": 2,
+    "suspect_hours": 6,
+    "low_ratio": 0.5,
+    "suspect_ratio": 0.1,
+    "min_samples": 3
+  },
   "evidence_levels": {
     "平台明文规则": "平台公开规则明文；仅 verified_platforms 中的平台已核当期条款",
     "作者单账号观察": "作者单一 AI 技术账号的案例观察（相关性，非因果，未达 3 个独立异常选题）；用你的数据 recalibrate 前置信度封顶 50%",
@@ -1251,6 +1259,11 @@
       "date": "2026-12-15",
       "rules_version": "0.7.0",
       "change": "小红书视频发前必查成片 OCR，新增站外商业官网同帧组合检测，分段标记风险画面。"
+    },
+    {
+      "date": "2026-12-15",
+      "rules_version": "0.8.0",
+      "change": "新增小红书发后诊断，按发布时长与账号正常播放基线提示疑似静默限流，支持逐帧 OCR 复查。无违规通知不能排除分发异常，经验阈值仅供排查。"
     }
   ]
 }

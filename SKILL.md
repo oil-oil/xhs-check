@@ -1,10 +1,10 @@
 ---
 name: xhs-check
-description: 为 AI 与科技类视频在小红书、抖音、视频号、B 站、YouTube 和 X 发布前做预检，给出风险时间码、最小改法和置信度，并在发后登记数据、用自己的账号校准规则。用户要求发前检查、排查限流或回灌发布数据时使用。不用于剪辑、写稿、做封面或直接发布。
+description: 为 AI 与科技类视频在小红书、抖音、视频号、B 站、YouTube 和 X 发布前做预检，给出风险时间码、最小改法和置信度，并在发后登记数据、用自己的账号校准规则。用户要求发前检查、排查限流、诊断无通知低播或疑似静默限流、对比过往平均播放量或回灌发布数据时使用。不用于剪辑、写稿、做封面或直接发布。
 license: MIT
 compatibility: 快检、校准和 init 只用 Python 3.10+ 标准库，可跨平台；画面动态度需要 ffmpeg 和 ffprobe；内置画面与封面 OCR 需要 macOS、swiftc 和 Vision，其他系统可导入外部 OCR 结果。只在 macOS 实测。
 metadata:
-  version: "0.7.0"
+  version: "0.8.0"
 ---
 
 # xhs-check
@@ -20,6 +20,23 @@ metadata:
 - `baseline_samples.jsonl`：init 导入的基线字幕索引。
 - `calibration/`：校准报告和 `state.json` 统计。
 - `proposals/`：本地生成的脱敏规则提案。
+
+## 小红书发后限流诊断
+
+**无违规通知不代表没违规。** 即使笔记通过审核、状态正常，站外商业官网露出等风险仍可能伴随推荐受限。把审核状态与分发异常分开报告。「观看数不足 100，暂时无法分析」和低播都不能单独证明静默限流。
+
+用户说「播放卡住」「没通知怎么会限流」「比平时低多少」时直接走这里，跳过首次配置。取实测观看数和已发布时长，比较同账号、同类笔记在相同发布时长的表现。
+
+~~~bash
+python3 scripts/diagnose_throttle.py --views 40 --elapsed-hours 8 --history-views 900,1000,1100 --under-100
+~~~
+
+- 时长也可传 `--elapsed-minutes`。收到违规通知加 `--violation-notice`，优先核对通知。`--under-100` 只记录后台提示。
+- 手填正常播放列表优先按中位数比较，另报均值及两项占比。仅有均值用 `--baseline-views 1000`，中位数和条数留空。
+- 两者都省略就读 `~/.xhs-check/cases.jsonl`，按 `--account`（默认 default）筛选小红书正常分发及旧版正常、爆款代理记录。已登记的当前笔记用 `--exclude-case 事件ID` 排除。每条取最接近当前时长的快照（允许上下浮动 20%）。只有累计播放时单列对比，补问同龄数据。没有基线时不猜。
+- 经验阈值见 [规则包](rules/rules.json)。不足 2 小时暂不判定。满 2 小时低于基线 50% 继续观察，达到 50% 视为正常或更高。满 6 小时且不超过 10% 才提示高度疑似静默限流。列表或快照少于 3 条不升级。仅有手填均值时提醒样本量未知。对照非粉曝光和留存排除选题差异。
+- 追加 `--video input.mp4 --srt input.srt` 联动复查。① 对成片全帧 OCR，核对站外产品、域名、定价和购买入口。可单跑 `python3 scripts/preflight_check.py --video input.mp4 --all-frames`，耗时和临时磁盘用量随帧数增长，只有字幕或缺失 video_ocr 时画面未查。② 查 24 小时内重发同素材和初期频繁编辑。③ 确认问题后剪除或遮罩，复查后再考虑删旧重发，不要只改标题硬等。
+- 诊断只读，不自动登记、删稿或重发。`--format json` 的 level 单列分发判断，正常返回 0，其余返回 10。联动素材复查取较高退出码，20 仅表示素材触发硬拦截。
 
 ## 首次使用
 
@@ -119,4 +136,4 @@ python3 scripts/record_outcome.py propose-rule --rule-id CW-EXAMPLE-SIGNAL --tit
 
 ## 接口和验证
 
-`--format json` 输出 [预检结构](references/preflight-result.schema.json)，[事件结构](references/publication-event.schema.json) 定义三轴。退出码：0 为 PASS，10 为 WARN 需人复核，20 为 BLOCK 停下，2 为参数错误，3 为运行失败。修改后运行 `python3 tests/test_preflight.py`。
+`--format json` 输出 [预检结构](references/preflight-result.schema.json)，[事件结构](references/publication-event.schema.json) 定义三轴。退出码：0 为 PASS，10 为 WARN 需人复核，20 为 BLOCK 停下，2 为参数错误，3 为运行失败。修改后运行 `python3 -m unittest discover -s tests`。

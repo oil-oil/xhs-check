@@ -4,7 +4,7 @@ description: 为 AI 与科技类视频在小红书、抖音、视频号、B 站�
 license: MIT
 compatibility: 快检、校准和 init 只用 Python 3.10+ 标准库，可跨平台；画面动态度需要 ffmpeg 和 ffprobe；内置画面与封面 OCR 需要 macOS、swiftc 和 Vision，其他系统可导入外部 OCR 结果。只在 macOS 实测。
 metadata:
-  version: "0.4.0"
+  version: "0.5.0"
 ---
 
 # xhs-check
@@ -47,6 +47,7 @@ python3 scripts/preflight_check.py --platform xhs --title "实际标题" --desc 
 
 有录屏、封面或快检告警时，追加 `--video input.mp4 --cover cover.png --save-ocr frames.json --save-cover-ocr cover.json`。非 macOS 系统给 `--video` 只算画面动态度，画面文字改用 `--ocr-json` 和 `--cover-json` 导入外部 OCR 结果，格式见 [预检结构](references/preflight-result.schema.json)。
 
+- **字幕必须来自最终成片原声**：`--srt` 必须由最终导出视频的音轨直出转写，不要喂人工改过字或脱敏后的字幕文件。小红书机审与薯条审核直接识别成片原声，只改字幕文字、不剪掉或消音原声，脚本无法发现原声残留。
 - 商业合作方式用 `--commercial-mode` 声明，默认 `organic`（无商业合作）。走了蒲公英报备传 `pugongying`，品牌方私下合作、没走蒲公英传 `unreported`。不确定时先问用户，不要替用户猜。
 - 抽帧默认每 3 秒一张，首尾各 15 秒加密到每秒 2 帧。看 missing_channels、失败帧和文字置信度，读不清时核对原画面。
 - 历史只用同平台、同账号、早于目标的发布。`--publish-at` 传 ISO 时间，缺时区按东八区。冷却窗口默认 72 小时，属于运营约定，命中只给 WARN。
@@ -62,7 +63,7 @@ python3 scripts/preflight_check.py --platform xhs --title "实际标题" --desc 
 
 - 每条命中都带 `provenance` 和 `confidence_cap_pct`。作者单账号观察和经验启发类规则，在用户自己校准前置信度最高 50%。只有当期核过平台明文（`platform_text`、`platform_policy`）才可到 85%。
 - hard_block 判 BLOCK，要分清平台明文和用户声明的禁令。站外交易引导在 YouTube 和 X 降为 context_warn。provisional 项标为「暂定高风险（样本不足 3 题，非已证实平台红线）」。
-- **商单与硬广**：小红书 `--commercial-mode unreported` 一律 BLOCK（`HB-XHS-UNREPORTED-SPONSOR`，平台明文政策，置信度上限 85%）：商业推广须走蒲公英报备，未报备私单是平台明文高危红线；改法是先报备，或彻底去掉商业利益和硬广卖点改成纯客观体验。非蒲公英笔记里，只有价格/福利促销与强行动号召同时出现，才提示 `CW-XHS-HARD-AD-COMBO`（作者观察，校准前置信度上限 50%）。只提产品名、GitHub、开源工具，或只说一句「快去试试」，都不算硬广。
+- **商单、硬广与站外拉新**：小红书 `--commercial-mode unreported` 一律 BLOCK（`HB-XHS-UNREPORTED-SPONSOR`，平台明文政策，置信度上限 85%）：商业推广须走蒲公英报备，未报备私单是平台明文高危红线；改法是先报备，或彻底去掉商业利益和硬广卖点改成纯客观体验。非蒲公英笔记里，只有价格/福利促销与强行动号召同时出现（含画面 OCR），才提示 `CW-XHS-HARD-AD-COMBO`（作者观察，校准前置信度上限 50%）。另外，**无论是否走蒲公英报备**，口播或画面 OCR 同时出现外部 App 免费拉新钩子（邀请码、活动页、推广期免费体验、新用户领积分）与注册/下载/去试试等引导动作时，都会提示 `CW-XHS-OFFSITE-ACQUISITION`（经验启发，校准前置信度上限 50%）：蒲公英报备不豁免站外导流，**计划自费投薯条或商业加热时尤其严格，建议整段剪掉并同步剪掉/消音原声**。只提产品名、GitHub、开源工具，或只说一句「可以免费体验」「快去试试」，不触发组合告警。
 - **克制告警**：只对有明确「行动 + 对象 + 去向」或实证支撑的风险提改动。国内外模型名、开发地址、终端日志、普通平台名和自媒体经历，没有导流指令时一律放行，也不要改成缩写。置信度 ≤25% 且有正常反例的弱观察，不列为必改项。原则和证据强度见 [经验原则](references/principles.md)。
 - 按 [报告模板](references/report-template.md) 交付：时间、原话或画面、风险解释、最省事的改法、置信度及一句依据。报告里写明证据来源，不把作者账号经验说成平台铁律。
 

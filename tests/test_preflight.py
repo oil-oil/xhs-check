@@ -765,7 +765,62 @@ class TestPublicEngine(Base):
             s = srt(lines, self.tmp / f"{name}.srt")
             code, r = self.check("--srt", str(s), "--title", "Claude Code 开源工具分享")
             self.assertNotIn("CW-XHS-HARD-AD-COMBO", self.ids(r), name)
+            self.assertNotIn("CW-XHS-OFFSITE-ACQUISITION", self.ids(r), name)
             self.assertNotIn("HB-XHS-UNREPORTED-SPONSOR", self.ids(r), name)
+
+    def test_xhs_offsite_acquisition_covers_free_acquisition_pugongying_and_ocr(self):
+        cases = {
+            "invite_credits": ["前面是完整的工具演示", "如果你也想试试，注册前记得去活动页填我的邀请码，新用户领 800 积分"],
+            "promo_free_try": ["这个流程跑完效果不错", "推广期间可以免费体验某某模型，赶紧去试试这些 Skill"],
+            "split_cues": ["如果你也想", "试试的话，去活动页填我的", "邀请码就能免费体验"],
+        }
+        for name, lines in cases.items():
+            s = srt(lines, self.tmp / f"{name}.srt")
+            for mode in ("organic", "pugongying"):
+                code, r = self.check("--srt", str(s), "--title", "AI 工具实测", "--commercial-mode", mode)
+                self.assertEqual(code, 10, (name, mode))
+                self.assertIn("CW-XHS-OFFSITE-ACQUISITION", self.ids(r), (name, mode))
+                item = next(f for f in r["findings"] if f["rule_id"] == "CW-XHS-OFFSITE-ACQUISITION")
+                self.assertEqual((item["layer"], item["confidence_cap_pct"]), ("context_warn", 50))
+                self.assertIn("薯条", item["action_hint"])
+                self.assertIn("原声", item["action_hint"])
+        # 画面 OCR 单独出现（含末尾加密帧与两行拆分卡片）应命中
+        ocr_card = self.tmp / "card.json"
+        ocr_card.write_text(json.dumps([
+            {"t": 0.0, "regular": True, "lines": [["代码演示", [.1, .3, .4, .03]]]},
+            {"t": 58.5, "regular": False, "lines": [["新用户填邀请码", [.2, .40, .3, .03]],
+                                                    ["领 800 积分", [.2, .44, .3, .03]],
+                                                    ["立即下载", [.2, .52, .2, .03]]]},
+        ], ensure_ascii=False))
+        code, r = self.check("--ocr-json", str(ocr_card), "--title", "AI 工具实测", "--commercial-mode", "pugongying")
+        self.assertEqual(code, 10)
+        self.assertIn("CW-XHS-OFFSITE-ACQUISITION", self.ids(r))
+        # 口播 + 画面 OCR 跨通道 90 秒共现，且当 OCR 命中多帧时 samples 仍保留两端样本
+        many_ocr = self.tmp / "many.json"
+        many_ocr.write_text(json.dumps([
+            {"t": float(i * 3), "regular": True, "lines": [["活动页填邀请码", [.2, .4, .3, .03]]]}
+            for i in range(10)
+        ], ensure_ascii=False))
+        sub = srt(["如果你也想试试可以看一下"], self.tmp / "cross.srt")
+        code, r = self.check("--srt", str(sub), "--ocr-json", str(many_ocr), "--title", "AI 工具实测")
+        self.assertEqual(code, 10)
+        item = next(f for f in r["findings"] if f["rule_id"] == "CW-XHS-OFFSITE-ACQUISITION")
+        scopes_in_samples = {x["scope"] for x in item["samples"]}
+        self.assertEqual(scopes_in_samples, {"ocr", "subtitle"})
+
+    def test_xhs_offsite_acquisition_no_false_positive_on_normal_tutorials(self):
+        # 普通教程常见表述：单说免费体验+直接下载、界面露出送积分、终端 Downloads 路径、否定语境
+        s = srt(["版本的话最好是直接下载", "因为这个软件是可以免费体验的", "默认会送 100 积分",
+                 "不要填邀请码，不要去活动页注册"], self.tmp / "norm.srt")
+        ocr = self.tmp / "norm_ocr.json"
+        ocr.write_text(json.dumps([
+            {"t": 0.0, "regular": True, "lines": [["/Users/demo/Downloads/deck", [.1, .1, .5, .02]],
+                                                  ["生图消耗积分，新账号送 100 积分。查看余额或充值", [.1, .5, .6, .02]]]}
+        ], ensure_ascii=False))
+        code, r = self.check("--srt", str(s), "--ocr-json", str(ocr), "--title", "Windows AI 剪辑工具实测")
+        self.assertNotIn("CW-XHS-OFFSITE-ACQUISITION", self.ids(r))
+        self.assertNotIn("CW-XHS-HARD-AD-COMBO", self.ids(r))
+        self.assertIn("成片原声", (SKILL / "SKILL.md").read_text(encoding="utf-8"))
 
     def test_extra_whitelist_and_profile_legacy_ids(self):
         prof = dict(PROFILE, extra_whitelist=["fooagent"], legacy_ids={"OLD-RULE-ID": "WL-OWN-SITE-TOPBAR"},

@@ -830,7 +830,8 @@ _COMBO_NEG = re.compile(r"(?:没有|没|无|不用|不含|不带|不会|并没�
 
 def _combo_hits(rx: re.Pattern, doc: Doc, scopes) -> list[tuple[str, float | None, str]]:
     hits = []
-    for scope, t, text in _text_scopes(doc, scopes):
+    text_scopes = [s for s in scopes if s not in ("ocr", "subtitle")]
+    for scope, t, text in _text_scopes(doc, text_scopes):
         flat = re.sub(r"\s+", "", text)
         for m in rx.finditer(flat):
             clause = re.split(r"[。！？!?；;，,]", flat[:m.start()])[-1]
@@ -838,16 +839,57 @@ def _combo_hits(rx: re.Pattern, doc: Doc, scopes) -> list[tuple[str, float | Non
                 continue
             hits.append((scope, t, flat[max(0, m.start() - 12):m.end() + 12]))
             break
+    if "subtitle" in scopes and doc.cues:
+        seen_sub = set()
+
+        def scan_sub(parts, t):
+            texts = [re.sub(r"\s+", "", norm(p)) for p in parts]
+            flat = "".join(texts)
+            for m in rx.finditer(flat):
+                clause = re.split(r"[。！？!?；;，,]", flat[:m.start()])[-1]
+                if not affirmative(flat, m.start()) or _COMBO_NEG.search(clause[-4:]):
+                    continue
+                if len(parts) > 1 and not m.start() < len(texts[0]) < m.end():
+                    continue
+                key = (t, m.group())
+                if key not in seen_sub:
+                    seen_sub.add(key)
+                    hits.append(("subtitle", t, flat[max(0, m.start() - 12):m.end() + 12]))
+                break
+
+        for i, (t, end, text) in enumerate(doc.cues):
+            prev = doc.cues[i - 1] if i else None
+            nearby = prev and 0 <= t - prev[0] <= 8 and t - prev[1] <= 2 and len(prev[2]) <= 48
+            if not (nearby and re.search(r"(不要|禁止|严禁|切勿|请勿|避免)[：:\s]*$", prev[2])):
+                scan_sub([text], t)
+            if nearby and len(text) <= 48:
+                scan_sub([prev[2], text], prev[0])
+    if "ocr" in scopes and doc.ocr:
+        seen_ocr = set()
+        for fr in doc.ocr:
+            if fr.get("error"):
+                continue
+            for raw, _boxes in adjacent_lines(fr):
+                flat = re.sub(r"\s+", "", norm(raw))
+                for m in rx.finditer(flat):
+                    clause = re.split(r"[。！？!?；;，,]", flat[:m.start()])[-1]
+                    if not affirmative(flat, m.start()) or _COMBO_NEG.search(clause[-4:]):
+                        continue
+                    key = (fr["t"], m.group())
+                    if key not in seen_ocr:
+                        seen_ocr.add(key)
+                        hits.append(("ocr", fr["t"], flat[max(0, m.start() - 12):m.end() + 12]))
+                    break
     return hits
 
 
 def eval_signal_combo(rule, doc: Doc, ctx) -> dict | None:
-    """两类信号必须同时成立：任一类单独出现都不告警。字幕之间要求落在 window_s 内。"""
+    """两类信号必须同时成立：任一类单独出现都不告警。字幕与画面 OCR 之间要求落在 window_s 内。"""
     th = rule.get("thresholds", {})
     if doc.commercial_mode in th.get("skip_modes", []):
         return None
     groups = rule["signal_groups"]
-    scopes = [s for s in rule["scope"] if s != "ocr"]
+    scopes = rule["scope"]
     found = {name: _combo_hits(_rx(pats), doc, scopes) for name, pats in groups.items()}
     if not all(found.values()):
         return None
@@ -858,10 +900,13 @@ def eval_signal_combo(rule, doc: Doc, ctx) -> dict | None:
     if not pairs:
         return None
     samples = []
-    for x in [p[0] for p in pairs] + [p[1] for p in pairs]:
-        item = {"scope": x[0], "t": _fmt_t(x[1]), "time_s": x[1], "text": x[2]}
-        if item not in samples and len(samples) < 6:
-            samples.append(item)
+    for a, b in pairs:
+        for x in (a, b):
+            item = {"scope": x[0], "t": _fmt_t(x[1]), "time_s": x[1], "text": x[2]}
+            if item not in samples and len(samples) < 6:
+                samples.append(item)
+        if len(samples) >= 6:
+            break
     return {"metrics": {"pairs": len(pairs), **{f"{k}_hits": len(v) for k, v in found.items()}}, "samples": samples}
 
 

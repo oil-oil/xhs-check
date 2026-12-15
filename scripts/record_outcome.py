@@ -22,7 +22,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import opc_core as core  # noqa: E402
 
-OPS_DETECTORS = {"repost_cooldown", "derived_from_throttled", "high_frequency"}
 STATUSES = ["viral", "normal", "low", "throttled", "unknown", "unpublished"]
 
 
@@ -198,7 +197,7 @@ def cmd_add(a) -> int:
     corpus_dir = Path(a.cases).parent / "corpus"
     index = next((i for i, c in enumerate(cases) if c["id"] == a.id), len(cases))
     old = cases[index] if index < len(cases) else {}
-    row = patch_event(old, dict(vars(a), source=a.srt))
+    row = patch_event(old, dict(vars(a), source=Path(a.srt).name if a.srt else None))
     for key in ("published_at", "outcome_at"):
         if row.get(key) and not core.parse_time(row[key]):
             raise ValueError(f"{key} 需要 ISO 时间")
@@ -225,8 +224,9 @@ def cmd_add(a) -> int:
                     raise ValueError(f"{key} 无有效帧")
                 setattr(doc, key, frames)
         if a.cover:
-            doc.cover = core.ocr_image(a.cover)
-            if not core.regular_frames(doc.cover):
+            row["cover_sha256"] = doc.cover_sha256 = core.cover_digest(a.cover)
+            doc.cover = core.ocr_image(a.cover) if core.ocr_available() else None
+            if doc.cover is not None and not core.regular_frames(doc.cover):
                 raise ValueError("封面 OCR 失败")
         baseline = core.compute_baseline(list(core.history_before(cases, doc, require_result=True)),
                                          rules["families"], row["platform"])
@@ -402,6 +402,8 @@ def summarize(votes, minimum):
 def channel_sets(rule):
     """混合规则主表必须有视频 OCR，文本和封面拆为额外同覆盖层。"""
     scopes = rule["scope"]
+    if rule["detector"] == "duplicate_repost_asset":
+        return [("title",), ("cover_sha256",)]
     if "ops" in scopes:
         return [("subtitle", "title")] if rule["detector"] == "repost_cooldown" else [
             ("subtitle",) if rule["detector"] == "derived_from_throttled" else ("ops",)]
@@ -417,7 +419,7 @@ def channel_sets(rule):
 
 
 def restrict(doc, channels):
-    available = {"subtitle": bool(doc.cues), "title": bool(doc.title), "desc": bool(doc.desc or doc.tags),
+    available = {"cover_sha256": bool(doc.cover_sha256), "subtitle": bool(doc.cues), "title": bool(doc.title), "desc": bool(doc.desc or doc.tags),
                  "ocr": bool(core.regular_frames(doc.ocr)), "cover": bool(core.regular_frames(doc.cover)),
                  "ops": bool(core.parse_time(doc.published_at)), "inputs": True}
     if not all(available[ch] for ch in channels):
@@ -427,6 +429,7 @@ def restrict(doc, channels):
                     cues=doc.cues if "subtitle" in channels else [], duration=doc.duration,
                     ocr=doc.ocr if "ocr" in channels else None, cover=doc.cover if "cover" in channels else None,
                     platform=doc.platform, published_at=doc.published_at, account=doc.account,
+                    cover_sha256=doc.cover_sha256 if "cover_sha256" in channels else None,
                     commercial_mode=doc.commercial_mode)
 
 
@@ -447,7 +450,7 @@ def rule_metrics(rules, cases, corpus_dir, platform="xhs", *, sensitivity=False,
                 doc = restrict(docs[c["id"]], channels)
                 if not doc or not core.rule_applicable(r, doc) or r.get("disabled"):
                     continue
-                if r["detector"] in OPS_DETECTORS and not core.parse_time(doc.published_at):
+                if r["detector"] in core.OPS_DETECTORS and not core.parse_time(doc.published_at):
                     continue
                 if r["detector"] == "family_density" and not baseline[r["family"]]["ok_n"]:
                     continue

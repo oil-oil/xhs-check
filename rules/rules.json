@@ -1,6 +1,6 @@
 {
   "schema_version": "0.3.0",
-  "rules_version": "0.5.0",
+  "rules_version": "0.6.0",
   "evidence_levels": {
     "平台明文规则": "平台公开规则明文；仅 verified_platforms 中的平台已核当期条款",
     "作者单账号观察": "作者单一 AI 技术账号的案例观察（相关性，非因果，未达 3 个独立异常选题）；用你的数据 recalibrate 前置信度封顶 50%",
@@ -299,13 +299,13 @@
       ],
       "detector": "repost_cooldown",
       "thresholds": {
-        "window_hours": 72,
+        "window_hours": 24,
         "jaccard": 0.5,
         "containment": 0.6,
         "title_ratio": 0.85
       },
       "evidence_level": "待验证假设",
-      "source": "作者内部运营约定（默认 72 小时，可在 profile.cooldown_hours 修改），未验证为平台阈值",
+      "source": "创作者实测运营约定，12–24 小时内删稿重发风险较高，非平台公开阈值。默认 24 小时，可在个人 profile.json 自定义 cooldown_hours。",
       "rationale": "冷却窗口只是运营间隔，平台阈值未知。单看「新版有多少含于母片」分不出“删掉一半母片、换了新开场”和“几乎没删”：作者账号里，前一种派生版 3 小时后发布仍正常起量，后一种（母片保留约 95%、开头 2 分半完全相同）曝光偏低。因此只提醒核对母片保留率和开头改写，不硬拦。",
       "action_hint": "短期同源重发：请核对母片保留率 parent_coverage 与开头 opening_same_s 是否实质改写，再决定是否发；不据此断定处罚。",
       "counterexamples": [
@@ -315,6 +315,31 @@
         "HB-REPOST-COOLDOWN"
       ],
       "provenance": "internal_convention"
+    },
+    {
+      "id": "CW-DUPLICATE-REPOST-ASSET",
+      "layer": "context_warn",
+      "title": "近期已发笔记使用过相同封面或相似标题",
+      "platforms": [
+        "xhs"
+      ],
+      "scope": [
+        "ops"
+      ],
+      "detector": "duplicate_repost_asset",
+      "thresholds": {
+        "window_hours": 24,
+        "title_ratio": 0.7,
+        "min_title_length": 6
+      },
+      "evidence_level": "作者单账号观察",
+      "provenance": "author_observation",
+      "source": "创作者实测运营约定，12–24 小时内删稿重发风险较高，非平台公开阈值。默认 24 小时，可在个人 profile.json 自定义 cooldown_hours。",
+      "rationale": "短时间删稿后沿用封面或标题重发，可能遇到同源查重、分发受限或较长的人工审核。素材相似本身无法证明删稿或限流。",
+      "action_hint": "检测到与 {window_hours} 小时内已发笔记共用相同封面或高度相似标题。小红书短时间删旧重发极易触发同源查重限流或人工长审核——建议更换全新封面、改写标题，并尽量避开 12–24 小时内连续重发。",
+      "counterexamples": [
+        "系列笔记可能共用标题前缀，内容不同可核对后忽略。"
+      ]
     },
     {
       "id": "CW-PAYMENT-ACTION",
@@ -1150,6 +1175,11 @@
       "date": "2026-12-15",
       "rules_version": "0.5.0",
       "change": "新增小红书站外免费拉新组合规则 CW-XHS-OFFSITE-ACQUISITION（不跳过蒲公英报备，提醒投薯条风险）；组合规则支持扫描画面 OCR 与跨字幕行匹配；补充成片原声核查防呆"
+    },
+    {
+      "date": "2026-12-15",
+      "rules_version": "0.6.0",
+      "change": "默认冷却窗口改为 24 小时。小红书预检对照发布历史，提醒封面文件相同或标题高度相似。"
     }
   ]
 }

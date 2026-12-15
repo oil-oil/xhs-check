@@ -47,6 +47,8 @@ def build_doc(a) -> tuple[core.Doc, dict]:
         except Exception as e:  # noqa: BLE001  动态只是测量，失败不影响预检
             doc.motion = {"error": str(e)[:300]}
         timings["visual_motion_s"] = t()
+    if a.cover:
+        doc.cover_sha256 = core.cover_digest(a.cover)
     if a.cover_json:
         doc.cover = json.loads(Path(a.cover_json).read_text(encoding="utf-8"))
     if a.cover and not core.ocr_available():
@@ -144,12 +146,14 @@ def run(a) -> dict:
         "ops_skipped_for_derived": ops_skipped_for_derived,
         "ops_skipped_warning": (f"已用 --no-ops 跳过同源/频率检查，但本片派生自 {parent['id']}（{parent_reason}），"
                                 "结果不能当作全项通过，请去掉 --no-ops 重跑") if ops_skipped_for_derived else None,
-        "inputs": {"title": a.title, "account": a.account, "publish_at": a.publish_at, "srt": a.srt, "video": a.video, "cover": a.cover,
+        "inputs": {"title": a.title, "account": a.account, "publish_at": a.publish_at, "srt": a.srt, "video": a.video,
+                   "cover": Path(a.cover).name if a.cover else None,
                    "derived_from": a.derived_from, "no_ops": a.no_ops, "commercial_mode": a.commercial_mode,
                    "ocr_interval_s": a.ocr_interval if a.video else None},
         "coverage": {"missing_channels": missing, "ocr_errors": errors, "subtitle_cues": len(doc.cues), "duration_s": round(doc.duration, 1),
                      "ocr_frames": len(doc.ocr) if doc.ocr is not None else None,
-                     "cover_ocr": bool(core.regular_frames(doc.cover)), "history_cases": len(list(core.history_before(cases, doc)))},
+                     "cover_ocr": bool(core.regular_frames(doc.cover)),
+                     "history_cases": sum(1 for _ in core.history_before(cases, doc, include_declared=a.platform == "xhs"))},
         "features": feats,
         "baseline_ops_per_min": {"this": feats["ops_per_min"], "ok_median": base.get("ok_median"),
                                  "ok_p90": base.get("ok_p90"), "throttled_median": base.get("throttled_median")},
@@ -286,7 +290,7 @@ def main(argv=None) -> int:
     cover.add_argument("--cover-json")
     p.add_argument("--save-cover-ocr")
     p.add_argument("--export-review-pack", help="导出本地盲评上下文与前后各 10 秒定位窗口")
-    p.add_argument("--repost-window-hours", type=float, help="覆盖冷却窗口小时数（默认读 profile.cooldown_hours 或规则包 72）")
+    p.add_argument("--repost-window-hours", type=float, help="覆盖冷却窗口小时数（默认读 profile.cooldown_hours 或规则包 24）")
     p.add_argument("--publish-at", help="计划发布时间 ISO（默认现在，东八区）")
     p.add_argument("--no-ops", action="store_true", help="跳过同源/频率操作层检查；派生版跳过时报告标 ops_skipped_for_derived")
     p.add_argument("--derived-from", help="母片案例 ID，用于双向同源测量与流程守卫")

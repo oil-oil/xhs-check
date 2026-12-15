@@ -21,6 +21,9 @@ import unicodedata
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+DEFAULT_COOLDOWN_HOURS = 24
+REPOST_DETECTORS = {"repost_cooldown", "duplicate_repost_asset"}
+OPS_DETECTORS = REPOST_DETECTORS | {"derived_from_throttled", "high_frequency"}
 SCHEMA_VERSION = "0.3.0"
 SKILL_DIR = Path(__file__).resolve().parent.parent
 RULES_PATH = SKILL_DIR / "rules" / "rules.json"
@@ -95,7 +98,7 @@ class DataDir:
     """用户可写数据：profile.json、cases.jsonl、corpus/、calibration/、baseline_samples.jsonl。"""
 
     def __init__(self, path=None):
-        self.root = Path(path).expanduser().resolve() if path else default_data_dir()
+        self.root = (Path(path) if path else default_data_dir()).expanduser().resolve()
         if self.root == SKILL_DIR or SKILL_DIR in self.root.parents:
             raise ValueError("数据目录不能放在引擎目录内，请用 --data-dir 指到别处")
         self.profile = self.root / "profile.json"
@@ -207,6 +210,14 @@ def ocr_summary(frames):
                         "confidence": f.get("confidence")} for f in frames or []]}
 
 
+def cover_digest(path: str | Path) -> str:
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def ocr_image(path: str | Path) -> list[dict]:
     return _run_ocr([{"path": str(Path(path).resolve()), "time": 0}])
 
@@ -277,11 +288,12 @@ class Doc:
     """一条待检内容或历史案例的全部可检信号。"""
 
     def __init__(self, title="", desc="", tags="", cues=None, duration=0.0, ocr=None, cover=None,
-                 platform="xhs", published_at=None, account="default", commercial_mode="organic"):
+                 platform="xhs", published_at=None, account="default", commercial_mode="organic", cover_sha256=None):
         self.title, self.desc, self.tags = title or "", desc or "", tags or ""
         self.cues = cues or []
         self.duration = duration or (self.cues[-1][1] if self.cues else 0.0)
         self.ocr = ocr  # None 表示未做 OCR
+        self.cover_sha256 = cover_sha256
         self.cover = cover  # None 表示未做封面 OCR
         self.platform = platform
         self.account = account
@@ -737,7 +749,7 @@ def independent(cases, platform="xhs", *, sensitivity=False):
     return list(first.values()), pairs
 
 
-def history_before(cases, doc, *, require_result=False):
+def history_before(cases, doc, *, require_result=False, include_declared=False):
     now = parse_time(doc.published_at) if doc.published_at else datetime.now(CST)
     if now is None:
         raise ValueError("无效发布时间")
@@ -746,7 +758,9 @@ def history_before(cases, doc, *, require_result=False):
         if (not pt or pt >= now or c.get("platform") != doc.platform
                 or c.get("account", "default") != doc.account or c.get("status") == "unpublished"):
             continue
-        if ("review_axis" in c or "receipt_verified" in c) and not verified(c) and not c.get("documented_publication"):
+        # 素材提醒可用作者登记的发布时间，无需等回执。其他规则与校准仍沿用原证据要求。
+        if (not include_declared and ("review_axis" in c or "receipt_verified" in c)
+                and not verified(c) and not c.get("documented_publication")):
             continue
         if require_result:
             known = c.get("outcome_at") or c.get("recorded_at")
@@ -757,25 +771,45 @@ def history_before(cases, doc, *, require_result=False):
         yield c
 
 
+def duplicate_asset_reasons(title, cover_sha256, case, thresholds):
+    reasons = []
+    if cover_sha256 and cover_sha256 == case.get("cover_sha256"):
+        reasons.append("封面 SHA-256 相同")
+    prior = compact(case.get("title"))
+    if min(len(title), len(prior)) >= thresholds["min_title_length"]:
+        ratio = difflib.SequenceMatcher(None, title, prior, autojunk=False).ratio()
+        if ratio >= thresholds["title_ratio"]:
+            reasons.append(f"标题相似度 {ratio:.0%}")
+    return reasons
+
+
 def eval_ops(rule, doc: Doc, ctx) -> dict | None:
     kind = rule["detector"]
     th = rule.get("thresholds", {})
-    cases = sorted(history_before(ctx.get("cases", []), doc, require_result=kind == "derived_from_throttled"),
-                   key=lambda c: parse_time(c["published_at"]), reverse=True)
+    history = history_before(ctx.get("cases", []), doc, require_result=kind == "derived_from_throttled",
+                             include_declared=kind == "duplicate_repost_asset")
+    cases = sorted(history, key=lambda c: parse_time(c["published_at"]), reverse=True)
     now = parse_time(doc.published_at) or datetime.now(CST)
     text = doc.sub_text()
     samples = []
-    if kind == "repost_cooldown":
-        win = ctx.get("repost_window_hours") or th.get("window_hours", 72)
+    if kind in REPOST_DETECTORS:
+        win = ctx.get("repost_window_hours") or th.get("window_hours", DEFAULT_COOLDOWN_HOURS)
+        title = compact(doc.title)
         for c in cases:
-            pt = parse_time(c.get("published_at"))
-            if not pt or not (timedelta(0) < now - pt <= timedelta(hours=win)):
+            pt = parse_time(c["published_at"])
+            if now - pt > timedelta(hours=win):
+                break
+            hours = round((now - pt).total_seconds() / 3600, 1)
+            if kind == "duplicate_repost_asset":
+                reasons = duplicate_asset_reasons(title, doc.cover_sha256, c, th)
+                if reasons:
+                    samples.append({"scope": "ops", "t": None,
+                                    "text": f"{c['id']}（{hours}h 前发布）" + "、".join(reasons)})
                 continue
             sim = similarity(text, ctx["case_text"](c)) if text else {"jaccard": 0, "containment": 0}
             tr = title_ratio(doc.title, c.get("title", "")) if doc.title else 0
             if sim["jaccard"] >= th.get("jaccard", 0.5) or sim["containment"] >= th.get("containment", 0.6) \
                     or tr >= th.get("title_ratio", 0.85):
-                hours = round((now - pt).total_seconds() / 3600, 1)
                 detail = f"字幕 Jaccard {sim['jaccard']} / 包含度 {sim['containment']}"
                 overlap = None
                 if text and ctx.get("case_doc"):
@@ -783,6 +817,9 @@ def eval_ops(rule, doc: Doc, ctx) -> dict | None:
                     overlap["parent_id"], overlap["hours_since"] = c["id"], hours
                 samples.append({"scope": "ops", "t": None, "source_overlap": overlap,
                                 "text": f"{c['id']}《{c.get('title','')}》{hours}h 前发布，{detail} / 标题相似 {tr}"})
+        if samples and kind == "duplicate_repost_asset":
+            return {"metrics": {"matches": len(samples), "window_hours": win}, "samples": samples[:5],
+                    "action_hint": rule["action_hint"].replace("{window_hours}", f"{win:g}")}
         if samples:
             return {"metrics": {"matches": len(samples), "window_hours": win,
                                 "source_overlap": [x["source_overlap"] for x in samples[:5] if x.get("source_overlap")]},
@@ -912,7 +949,7 @@ def eval_signal_combo(rule, doc: Doc, ctx) -> dict | None:
 
 DETECTORS = {"trade": eval_trade, "commercial_mode": eval_commercial_mode, "signal_combo": eval_signal_combo, "regex": eval_regex, "concept_groups": eval_concept_groups, "family_density": eval_family_density,
              "opening": eval_opening, "persistent_text": eval_persistent,
-             "repost_cooldown": eval_ops, "derived_from_throttled": eval_ops, "high_frequency": eval_ops}
+             **dict.fromkeys(OPS_DETECTORS, eval_ops)}
 
 NEEDS = {"ocr": lambda d: bool(regular_frames(d.ocr)), "cover": lambda d: bool(regular_frames(d.cover)),
          "subtitle": lambda d: bool(d.cues)}
@@ -942,7 +979,7 @@ def evaluate(rules: dict, doc: Doc, ctx: dict, include_ops: bool = True) -> list
     for r in rules["rules"]:
         if r.get("disabled") or not rule_applicable(r, doc):
             continue
-        if r["detector"] in ("repost_cooldown", "derived_from_throttled", "high_frequency") and not include_ops:
+        if r["detector"] in OPS_DETECTORS and not include_ops:
             continue
         res = DETECTORS[r["detector"]](r, doc, ctx)
         if res:
@@ -1021,7 +1058,7 @@ def load_rules(path=RULES_PATH, profile: dict | None = None, state: dict | None 
             r.update({k: v for k, v in o.items() if k != "thresholds"})
             if "thresholds" in o:
                 r["thresholds"] = {**r.get("thresholds", {}), **o["thresholds"]}
-        if r["detector"] == "repost_cooldown" and profile.get("cooldown_hours"):
+        if r["detector"] in REPOST_DETECTORS and profile.get("cooldown_hours"):
             r.setdefault("thresholds", {})["window_hours"] = profile["cooldown_hours"]
     rules["legacy_alias"] = alias
     rules["profile_loaded"] = bool(profile)
@@ -1081,7 +1118,8 @@ def load_case_doc(case: dict, corpus_dir) -> Doc:
         with gzip.open(p, "rt", encoding="utf-8") as f:
             d = json.load(f)
     d["title"] = case.get("title") or d.get("title", "")
-    return Doc.from_corpus(d, platform=case.get("platform", "xhs"), published_at=case.get("published_at"), account=case.get("account", "default"))
+    return Doc.from_corpus(d, cover_sha256=case.get("cover_sha256"), platform=case.get("platform", "xhs"),
+                           published_at=case.get("published_at"), account=case.get("account", "default"))
 
 
 def case_doc_loader(corpus_dir):

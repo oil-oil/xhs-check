@@ -56,6 +56,7 @@ def collect(a) -> list[Path]:
 
 def merge_profile(old: dict, a) -> dict:
     new = dict(old)
+    new.setdefault("cooldown_hours", core.DEFAULT_COOLDOWN_HOURS)
     for arg, key in LIST_KEYS.items():
         vals = getattr(a, arg) or []
         if vals:
@@ -125,7 +126,7 @@ def main(argv=None) -> int:
     s.add_argument("--whitelist", action="append", help="补充放行的工具或模型名（正则）")
     s.add_argument("--viral-views", type=int, help="爆款播放分档（按你的账号量级）")
     s.add_argument("--normal-views", type=int, help="正常播放分档")
-    s.add_argument("--cooldown-hours", type=float, help="同源重发提醒窗口，默认 72")
+    s.add_argument("--cooldown-hours", type=float, help="同源重发提醒窗口，默认 24")
     s.add_argument("--dry-run", action="store_true")
     a = p.parse_args(argv)
     if sys.version_info < (3, 10):

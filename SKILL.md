@@ -4,7 +4,7 @@ description: 为 AI 与科技类视频在小红书、抖音、视频号、B 站�
 license: MIT
 compatibility: 快检、校准和 init 只用 Python 3.10+ 标准库，可跨平台；画面动态度需要 ffmpeg 和 ffprobe；内置画面与封面 OCR 需要 macOS、swiftc 和 Vision，其他系统可导入外部 OCR 结果。只在 macOS 实测。
 metadata:
-  version: "0.5.0"
+  version: "0.6.0"
 ---
 
 # xhs-check
@@ -50,7 +50,7 @@ python3 scripts/preflight_check.py --platform xhs --title "实际标题" --desc 
 - **字幕必须来自最终成片原声**：`--srt` 必须由最终导出视频的音轨直出转写，不要喂人工改过字或脱敏后的字幕文件。小红书机审与薯条审核直接识别成片原声，只改字幕文字、不剪掉或消音原声，脚本无法发现原声残留。
 - 商业合作方式用 `--commercial-mode` 声明，默认 `organic`（无商业合作）。走了蒲公英报备传 `pugongying`，品牌方私下合作、没走蒲公英传 `unreported`。不确定时先问用户，不要替用户猜。
 - 抽帧默认每 3 秒一张，首尾各 15 秒加密到每秒 2 帧。看 missing_channels、失败帧和文字置信度，读不清时核对原画面。
-- 历史只用同平台、同账号、早于目标的发布。`--publish-at` 传 ISO 时间，缺时区按东八区。冷却窗口默认 72 小时，属于运营约定，命中只给 WARN。
+- 历史只用同平台、同账号、早于目标的发布。`--publish-at` 传 ISO 时间，缺时区按东八区。冷却窗口默认 24 小时，可在个人 `profile.json` 设置 `cooldown_hours`，单次用 `--repost-window-hours` 覆盖。12–24 小时内删稿重发风险较高，属于创作者实测运营约定，非平台公开阈值。
 - 派生版传 `--derived-from 母片ID`。同源要看双向：`child_in_parent` 是新版含于母片的比例，`parent_coverage` 是母片被保留的比例，`opening_same_s` 是开头连续相同的秒数。只看第一项，分不出“删掉一半、换了开场”和“几乎没删”。这三项和画面动态 `visual_motion` 只记录，不触发告警。
 - 派生版不要加 `--no-ops`。若仍跳过，报告会标 `ops_skipped_for_derived: true` 并至少给 WARN。
 - 证据包含未发布素材，只在本地使用。
@@ -67,13 +67,23 @@ python3 scripts/preflight_check.py --platform xhs --title "实际标题" --desc 
 - **克制告警**：只对有明确「行动 + 对象 + 去向」或实证支撑的风险提改动。国内外模型名、开发地址、终端日志、普通平台名和自媒体经历，没有导流指令时一律放行，也不要改成缩写。置信度 ≤25% 且有正常反例的弱观察，不列为必改项。原则和证据强度见 [经验原则](references/principles.md)。
 - 按 [报告模板](references/report-template.md) 交付：时间、原话或画面、风险解释、最省事的改法、置信度及一句依据。报告里写明证据来源，不把作者账号经验说成平台铁律。
 
+## 小红书发后发现错误怎么办
+
+- 错一个字幕、读错一个字，优先在评论区勘误。不要在 12–24 小时内删稿后沿用同一封面或标题重发。
+- 冷启动期尽量避免频繁二次编辑。原地改封面或正文可能重新进入人工审核队列，打断原有推荐。
+- 涉及严重隐私泄露或关键事实错误时，先立即下架处理。确需重发，修正后换全新封面、重写标题，至少间隔 12 小时，尽量等满 24 小时。
+
 ## 发布后登记
+
+小红书预检只读个人 `cases.jsonl`。实际发布后用 `add` 登记 `--published-at`、`--title` 和 `--cover`，删稿后保留该事件。封面只用文件 SHA-256 比对，不存原图或路径。仅传 `--cover-json` 无法比对文件。反复检查未发草稿不会留下发布记录。
+
+`CW-DUPLICATE-REPOST-ASSET` 对照同账号已登记的在先发布，不必等审核回执。封面哈希相同，或两边标题去掉空白和标点后都至少 6 字且字符相似度 ≥70%，只给 WARN。旧记录缺封面哈希时仍可比较标题。
 
 一次发布对应一个 event_id。同一文件重发沿用 asset_id，同题重剪或拆条沿用 topic，派生版加 `--derived-from`。只填有证据的值。
 
 ~~~bash
 python3 scripts/record_outcome.py add --id event-a --topic topic-a --platform xhs --title "实际标题" \
-  --published-at "2026-01-01T18:00:00+08:00" --publish-method manual --srt input.srt --ocr-json frames.json
+  --published-at "2026-01-01T18:00:00+08:00" --cover cover.png --publish-method manual --srt input.srt --ocr-json frames.json
 python3 scripts/record_outcome.py add --id event-a --note-id note-a --receipt-verified --distribution followers_only \
   --impressions-24h 68 --ctr 0.06 --retention-5s 0.3 --views 9
 ~~~

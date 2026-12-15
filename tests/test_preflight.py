@@ -133,7 +133,7 @@ class TestPreflight(Base):
                                           "status": "throttled", "published_at": pub, "corpus_ref": ref},
                                          ensure_ascii=False) + "\n", encoding="utf-8")
 
-    def test_repost_within_72h_is_context_warn_not_block(self):
+    def test_repost_within_24h_is_context_warn_not_block(self):
         s = srt([f"第{i}句讲 Remotion 用 React 组件写画面和逐帧渲染的原理" for i in range(15)], self.tmp / "r.srt")
         self._seed_case(10, s)
         code, r = self.check("--srt", str(s), "--title", "同一个视频 v2")
@@ -151,7 +151,7 @@ class TestPreflight(Base):
 
     def test_repost_outside_window_only_derived_warn(self):
         s = srt([f"第{i}句讲 Remotion 用 React 组件写画面和逐帧渲染的原理" for i in range(15)], self.tmp / "r.srt")
-        self._seed_case(100, s)
+        self._seed_case(25, s)
         code, r = self.check("--srt", str(s), "--title", "全新标题")
         self.assertNotIn("CW-REPOST-COOLDOWN", self.ids(r))
         self.assertEqual(code, 10)
@@ -159,6 +159,92 @@ class TestPreflight(Base):
     def test_usage_error_exit_2(self):
         code, _ = self.check()
         self.assertEqual(code, 2)
+
+
+class TestRepostAssets(Base):
+    rule = "CW-DUPLICATE-REPOST-ASSET"
+    prior = dict(id="old", platform="xhs", published_at="2026-01-01T12:00", title="一二三四五六七八九十")
+    target = ("--publish-at", "2026-01-02T12:00")
+
+    def test_window_boundary_and_overrides(self):
+        core.save_cases([self.prior], self.cases)
+        args = ("--title", self.prior["title"])
+        expected = {self.rule, "CW-REPOST-COOLDOWN"}
+        self.assertEqual(self.ids(self.check(*args, *self.target)[1]), expected)
+        later = ("--publish-at", "2026-01-02T12:00:01")
+        self.assertEqual(self.check(*args, *later)[0], 0)
+        (self.cases.parent / "profile.json").write_text('{"cooldown_hours":36}')
+        report = self.check(*args, *later)[1]
+        self.assertEqual(self.ids(report), expected)
+        self.assertIn("36 小时", next(f["action_hint"] for f in report["findings"] if f["rule_id"] == self.rule))
+        self.assertEqual(self.check(*args, *later, "--repost-window-hours", "12")[0], 0)
+
+    def test_title_threshold_and_minimum(self):
+        core.save_cases([self.prior], self.cases)
+        code, report = self.check(*self.target, "--title", "一，二 三四五六七！甲乙丙", "--strict")
+        self.assertEqual(code, 10)
+        self.assertEqual(self.ids(report), {self.rule})
+        f = report["findings"][0]
+        self.assertEqual((f["layer"], f["provenance"], f["confidence_cap_pct"]),
+                         ("context_warn", "author_observation", 50))
+        schema = json.loads((SKILL / "references/preflight-result.schema.json").read_text())
+        self.assertIn(report["schema_version"], schema["properties"]["schema_version"]["enum"])
+        self.assertIn(f["evidence_level"], schema["$defs"]["finding"]["properties"]["evidence_level"]["enum"])
+        self.assertIn("24 小时", f["action_hint"])
+        self.assertIn("70%", f["samples"][0]["text"])
+        self.assertNotIn(self.rule, self.ids(self.check(*self.target, "--title", "一二三四五六甲乙丙丁")[1]))
+        core.save_cases([dict(self.prior, title="一二三四五")], self.cases)
+        self.assertNotIn(self.rule, self.ids(self.check(*self.target, "--title", "一 二，三四五六")[1]))
+
+    def test_only_same_account_prior_xhs_publications(self):
+        for change in (dict(platform="douyin"), dict(account="other"), dict(status="unpublished"),
+                       dict(published_at=None), dict(published_at=self.target[1])):
+            core.save_cases([{**self.prior, **change}], self.cases)
+            self.assertEqual(self.check(*self.target, "--title", self.prior["title"])[0], 0, change)
+        core.save_cases([self.prior], self.cases)
+        for skip in (("--no-ops",), ("--exclude-case", "old")):
+            self.assertEqual(self.check(*self.target, "--title", self.prior["title"], *skip)[0], 0)
+
+    def test_draft_rechecks_never_record_attempts(self):
+        before = {p.name: p.read_bytes() for p in self.cases.parent.iterdir()}
+        for title in (self.prior["title"], self.prior["title"], self.prior["title"] + "！"):
+            self.assertEqual(self.check("--title", title)[0], 0)
+        self.assertEqual(before, {p.name: p.read_bytes() for p in self.cases.parent.iterdir()})
+
+    def test_cover_digest_without_ocr_and_partial_update(self):
+        import hashlib
+        import io
+        from contextlib import redirect_stdout
+        from unittest.mock import patch
+        image = self.tmp / "private.png"
+        image.write_bytes(b"synthetic cover")
+        args = ["--cases", str(self.cases), "--rules", RULES]
+        def check_cover(at):
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = preflight.main([*args, "--publish-at", at, "--format", "json", "--cover", str(image)])
+            return code, json.loads(out.getvalue())
+        with patch.object(core, "ocr_available", return_value=False), redirect_stdout(io.StringIO()):
+            for _ in range(2):
+                self.assertEqual(check_cover(self.target[1])[0], 0)
+            add = [*args, "add", "--id", "old"]
+            self.assertEqual(ro.main([*add, "--published-at", self.prior["published_at"],
+                                      "--title", self.prior["title"], "--cover", str(image)]), 0)
+            self.assertEqual(ro.main([*add, "--views", "10"]), 0)
+            row, = core.load_cases(self.cases)
+            self.assertEqual(row["cover_sha256"], hashlib.sha256(image.read_bytes()).hexdigest())
+            self.assertEqual(row["title"], self.prior["title"])
+            self.assertEqual(row["published_at"], self.prior["published_at"])
+            self.assertNotIn(image.name, self.cases.read_text())
+            self.assertNotIn(str(self.tmp), self.cases.read_text())
+            image = image.rename(self.tmp / "renamed.png")
+            code, report = check_cover(self.target[1])
+            self.assertEqual(code, 10)
+            self.assertEqual(self.ids(report), {self.rule})
+            self.assertIn("SHA-256", report["findings"][0]["samples"][0]["text"])
+            self.assertEqual(check_cover("2026-01-02T12:01")[0], 0)
+            image.write_bytes(b"different")
+            self.assertEqual(check_cover(self.target[1])[0], 0)
 
 
 class TestRecordOutcome(Base):
@@ -693,6 +779,7 @@ class TestPublicEngine(Base):
         code, r = self.check("--title", "测试")
         self.assertEqual(r["baseline_source"], "personal_init")
         prof = json.loads((self.cases.parent / "profile.json").read_text())
+        self.assertEqual(prof["cooldown_hours"], 24)
         self.assertEqual(prof["own_brands"], PROFILE["own_brands"] + ["foo ?studio"])
         self.assertEqual(prof["status_thresholds"], PROFILE["status_thresholds"])
 
@@ -814,7 +901,7 @@ class TestPublicEngine(Base):
                  "不要填邀请码，不要去活动页注册"], self.tmp / "norm.srt")
         ocr = self.tmp / "norm_ocr.json"
         ocr.write_text(json.dumps([
-            {"t": 0.0, "regular": True, "lines": [["/Users/demo/Downloads/deck", [.1, .1, .5, .02]],
+            {"t": 0.0, "regular": True, "lines": [["~/Downloads/deck", [.1, .1, .5, .02]],
                                                   ["生图消耗积分，新账号送 100 积分。查看余额或充值", [.1, .5, .6, .02]]]}
         ], ensure_ascii=False))
         code, r = self.check("--srt", str(s), "--ocr-json", str(ocr), "--title", "Windows AI 剪辑工具实测")

@@ -24,7 +24,8 @@
     "schema_version": {
       "enum": [
         "0.2.0",
-        "0.2.1"
+        "0.2.1",
+        "0.3.0"
       ]
     },
     "id": {
@@ -32,6 +33,11 @@
     },
     "event_id": {
       "type": "string"
+    },
+    "cover_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "已发布封面文件的 SHA-256，不保存原图路径"
     },
     "asset_id": {
       "type": "string"

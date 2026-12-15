@@ -59,6 +59,67 @@ class Base(unittest.TestCase):
         return {f["rule_id"] for f in r[key]}
 
 
+class TestScreenProduct(Base):
+    rule_id = "HB-XHS-SCREEN-OFFSITE-PRODUCT"
+
+    def scan(self, rows, platform="xhs"):
+        path = self.tmp / "pages.json"
+        frames = [{"t": t, "lines": [[x, [.1, .2, .4, .03]] for x in texts]}
+                  for t, *texts in rows]
+        path.write_text(json.dumps(frames), encoding="utf-8")
+        return self.check("--platform", platform, "--ocr-json", str(path),
+                          "--commercial-mode", "pugongying", "--title", "测试语音控制")
+
+    def test_screen_product_segments(self):
+        rows = [(5, "https://design.example/start", "Design Pro →"),
+                (8, "design.example/start", "Design Pro →"),
+                (9, "read.example", "+ Pro 会员", "PRO"),
+                (10, "edit.example", "Download Editor", "$20"),
+                (11, "edit.example", "普通界面"),
+                (12, "edit.example", "Buy now"),
+                (90, "Design Pro 配套插件 · design.example")]
+        code, result = self.scan(rows)
+        self.assertEqual(code, 20)
+        hit = next(f for f in result["findings"] if f["rule_id"] == self.rule_id)
+        self.assertEqual((hit["layer"], hit["provenance"]), ("hard_block", "platform_policy"))
+        self.assertEqual(hit["metrics"]["ocr_segments_s"], [[5, 8], [9, 9], [10, 10], [12, 12], [90, 90]])
+        self.assertEqual(hit["samples"][-1]["t"], "01:30")
+        self.assertIn("遮罩", hit["action_hint"])
+        self.assertNotIn(self.rule_id, self.ids(self.scan(rows, "douyin")[1]))
+
+    def test_screen_product_whitelist_conflict(self):
+        code, result = self.scan([(2, "acme-notes.dev", "立即购买")])
+        self.assertEqual(code, 20)
+        self.assertIn(self.rule_id, self.ids(result))
+        self.assertTrue(result["conflicts"])
+
+    def test_screen_product_no_cross_frame_or_normal_ui(self):
+        rows = [(0, "news.example", "立即订阅", "$20"),
+                (1, "docs.example", "Pricing", "Download", "$20"),
+                (2, "code.example/issues/123", "Buy now"),
+                (3, "assistant.example/c/123", "ChatGPT Pro →", "New chat"),
+                (4, "editor.example", "Cursor Pro", "Upgrade to Pro →", "Download"),
+                (5, "notes.example", "+ Pro 会员"),
+                (6, "PRO", "立即购买", "Download", "$20"),
+                (7, "localhost:8080", "立即购买"),
+                (8, "tool.example", "新闻报道提到立即购买按钮", "不要立即购买"),
+                (9, "tool.example", "Download ZIP", "README"),
+                (10, "assistant.example", "ChatGPT Pro →", "New chat"),
+                (11, "editor.example", "Cursor Pro →", "Source Control")]
+        self.assertNotIn(self.rule_id, self.ids(self.scan(rows)[1]))
+
+    def test_screen_product_missing_video_ocr_warns(self):
+        from unittest import mock
+        path = self.tmp / "clip.mp4"
+        path.touch()
+        out = self.tmp / "report.json"
+        with mock.patch.object(core, "ocr_available", return_value=False):
+            code = preflight.main(["--video", str(path), "--no-motion", "--platform", "xhs",
+                                   "--cases", str(self.cases), "--out", str(out), "--format", "json"])
+        self.assertEqual(code, 10)
+        self.assertIn("video_ocr", json.loads(out.read_text())["missing_channels"])
+
+
 class TestPreflight(Base):
     def test_data_home_env_prefers_new_name_and_keeps_legacy(self):
         keep = {k: os.environ.pop(k, None) for k in ("XHS_CHECK_HOME", "OIL_PUBLISH_CHECK_HOME")}

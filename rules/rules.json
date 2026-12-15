@@ -1,11 +1,12 @@
 {
   "schema_version": "0.3.0",
-  "rules_version": "0.6.0",
+  "rules_version": "0.7.0",
   "evidence_levels": {
     "平台明文规则": "平台公开规则明文；仅 verified_platforms 中的平台已核当期条款",
     "作者单账号观察": "作者单一 AI 技术账号的案例观察（相关性，非因果，未达 3 个独立异常选题）；用你的数据 recalibrate 前置信度封顶 50%",
     "用户声明的平台禁令": "你在 profile.json 中声明的平台约定",
-    "待验证假设": "合理推断，尚无足够案例支撑"
+    "待验证假设": "合理推断，尚无足够案例支撑",
+    "平台审核回执": "平台明确反馈站外产品导流，具体 OCR 组合为本地判断条件"
   },
   "provenance": {
     "platform_text": "平台明文",
@@ -13,7 +14,7 @@
     "user_declared": "用户声明",
     "internal_convention": "运营约定",
     "heuristic": "经验启发",
-    "platform_policy": "平台明文政策"
+    "platform_policy": "平台政策或审核回执"
   },
   "lifecycle": {
     "states": [
@@ -670,6 +671,71 @@
       "provenance": "author_observation"
     },
     {
+      "id": "HB-XHS-SCREEN-OFFSITE-PRODUCT",
+      "layer": "hard_block",
+      "title": "画面展示带转化入口的站外产品官网",
+      "platforms": [
+        "xhs"
+      ],
+      "scope": [
+        "ocr"
+      ],
+      "requires": "ocr",
+      "detector": "screen_product",
+      "trade_signal": true,
+      "signal_groups": {
+        "domain": [
+          "(?<![a-z0-9_.@-])(?:[a-z0-9][a-z0-9-]{0,62}\\.)+(?:com|org|net|cn|io|ai|co|app|dev|cc|me|so|tech|xyz|site|studio|tools|cloud|test|example)(?![a-z0-9.-])(?:/[^\\s]*)?"
+        ],
+        "non_product": [
+          "^(?:www\\.)?(?:docs?|news|blog|wiki|help|github|gitlab|localhost)\\.",
+          "/(?:docs?|wiki|news|blog|help|issues|pull|chat|c|settings|editor|workspace)(?:/|$)"
+        ],
+        "offer": [
+          "one[- ]time\\s+purchase|^\\W*(?:view\\s+pricing|查看定价)\\s*[→➜>]\\s*$",
+          "^\\W*(?:立即购买|马上购买|购买授权|立即订阅|buy now|purchase now|subscribe now)\\W*$",
+          "^(?!upgrade\\b|switch\\b|try\\b|升级)[a-z0-9\\u4e00-\\u9fff][\\w .-]{1,26}\\s+pro\\s*[→➜↗]\\s*$"
+        ],
+        "price": [
+          "[$¥€£]\\s*\\d|\\d+\\s*元(?:/|每|起|终身)|\\d+\\s*usd"
+        ],
+        "download": [
+          "^\\W*(?:download(?:\\s+[\\w .-]+)?|(?:免费|立即|点击)?下载(?:客户端|软件|应用|app)?)\\W*$"
+        ],
+        "pricing": [
+          "^(?:pricing|view pricing|plans|查看定价|价格方案|立即开通|开通会员|升级会员|升级到\\s*pro)\\W*$"
+        ],
+        "member": [
+          "^\\W*pro\\s*会员\\W*$"
+        ],
+        "badge": [
+          "^(?:第.{1,6}章\\s*)?pro$"
+        ],
+        "bundle": [
+          "\\bpro\\s*配套(?:\\s*[\\w-]+)?"
+        ],
+        "trial": [
+          "free to try|start free trial|免费试用|限时试用"
+        ],
+        "workspace": [
+          "^(?:new chat|chat history|ask anything|新建对话|新聊天|聊天记录|source control|pull requests|download zip|issues|readme\\.md)$"
+        ]
+      },
+      "provenance": "platform_policy",
+      "evidence_level": "平台审核回执",
+      "verified_platforms": [
+        "xhs"
+      ],
+      "rationale": "平台审核曾明确指出视频画面涉及站外产品导流。仅在同帧识别到站外域名与产品转化入口或付费配套宣传时拦截。组合条件是本地筛查标准，平台未公布抽帧或停留阈值。",
+      "action_hint": "剪除切到官网的片段，或同时模糊遮罩地址栏、域名徽章和商业落地页。也可换空白页或无转化入口的页面演示，再对成片抽帧复检。",
+      "counterexamples": [
+        "普通新闻、文档、开源代码页及被评测工具的常规界面，仅出现域名、Pro 身份或普通下载菜单不拦截。"
+      ],
+      "thresholds": {
+        "max_gap_s": 3.5
+      }
+    },
+    {
       "id": "CW-XHS-OFFSITE-ACQUISITION",
       "layer": "context_warn",
       "title": "引导去外部 App/活动页免费拉新（填邀请码、领积分、推广期免费体验等）",
@@ -1180,6 +1246,11 @@
       "date": "2026-12-15",
       "rules_version": "0.6.0",
       "change": "默认冷却窗口改为 24 小时。小红书预检对照发布历史，提醒封面文件相同或标题高度相似。"
+    },
+    {
+      "date": "2026-12-15",
+      "rules_version": "0.7.0",
+      "change": "小红书视频发前必查成片 OCR，新增站外商业官网同帧组合检测，分段标记风险画面。"
     }
   ]
 }

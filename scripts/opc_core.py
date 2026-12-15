@@ -947,7 +947,59 @@ def eval_signal_combo(rule, doc: Doc, ctx) -> dict | None:
     return {"metrics": {"pairs": len(pairs), **{f"{k}_hits": len(v) for k, v in found.items()}}, "samples": samples}
 
 
-DETECTORS = {"trade": eval_trade, "commercial_mode": eval_commercial_mode, "signal_combo": eval_signal_combo, "regex": eval_regex, "concept_groups": eval_concept_groups, "family_density": eval_family_density,
+def eval_screen_product(rule, doc: Doc, ctx) -> dict | None:
+    """只组合单帧证据。不同页面的地址、价格、按钮不可相互补足。"""
+    rx = {name: _rx(patterns) for name, patterns in rule["signal_groups"].items()}
+    samples = []
+    segments = []
+    previous = None
+    for frame in sorted(doc.ocr or [], key=lambda f: f["t"]):
+        if frame.get("error"):
+            previous = None
+            continue
+        lines = [norm(text).strip() for text, _ in frame["lines"]]
+        address = next((m.group() for line in lines for m in rx["domain"].finditer(line)), None)
+        if not address or rx["non_product"].search(address):
+            previous = None
+            continue
+        # 只认短按钮或明确购买文案，排除文章段落、解释或否定句。
+        hits = {}
+        for line in lines:
+            if len(line) > 100 or _NEGATIVE.search(line):
+                continue
+            for name, pattern in rx.items():
+                if name in ("domain", "non_product") or name in hits:
+                    continue
+                if pattern.search(line):
+                    hits[name] = line
+        evidence = None
+        if "offer" in hits and "workspace" not in hits:
+            evidence = hits["offer"]
+        elif "bundle" in hits and address.split("/")[0] in hits["bundle"]:
+            evidence = hits["bundle"]
+        elif "price" in hits and ("pricing" in hits or "download" in hits):
+            evidence = hits["price"] + " · " + (hits.get("pricing") or hits["download"])
+        elif "trial" in hits and "download" in hits:
+            evidence = hits["trial"] + " · " + hits["download"]
+        elif "member" in hits and "badge" in hits:
+            evidence = hits["member"] + " · " + hits["badge"]
+        if not evidence:
+            previous = None
+            continue
+        t = frame["t"]
+        if not segments or previous != address or t - segments[-1][-1] > rule["thresholds"]["max_gap_s"]:
+            segments.append([t, t])
+            samples.append({"scope": "ocr", "t": _fmt_t(t), "time_s": t,
+                            "text": address.split("/")[0] + " · " + evidence})
+        else:
+            segments[-1][-1] = t
+        previous = address
+        samples[-1]["t"] = _span(segments[-1]) if segments[-1][0] != t else _fmt_t(t)
+    if samples:
+        return {"metrics": {"ocr_segments_s": segments}, "samples": samples}
+
+
+DETECTORS = {"screen_product": eval_screen_product, "trade": eval_trade, "commercial_mode": eval_commercial_mode, "signal_combo": eval_signal_combo, "regex": eval_regex, "concept_groups": eval_concept_groups, "family_density": eval_family_density,
              "opening": eval_opening, "persistent_text": eval_persistent,
              **dict.fromkeys(OPS_DETECTORS, eval_ops)}
 

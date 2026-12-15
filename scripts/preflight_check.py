@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import opc_core as core  # noqa: E402
 
 EXIT = {"PASS": 0, "WARN": 10, "BLOCK": 20}
-PROVENANCE = {"platform_text": "平台明文", "platform_policy": "平台明文政策", "author_observation": "作者单账号观察，非平台规则",
+PROVENANCE = {"platform_text": "平台明文", "platform_policy": "平台政策或审核回执", "author_observation": "作者单账号观察，非平台规则",
               "user_declared": "你在 profile 中声明", "internal_convention": "运营约定，平台阈值未知",
               "heuristic": "经验启发，待你的数据校准"}
 LAYER_ORDER = ["hard_block", "high_risk_empirical", "context_warn", "hypothesis", "falsified_whitelist"]
@@ -107,7 +107,7 @@ def run(a) -> dict:
                if not core.regular_frames(frames)]
     metadata = {"video": core.ocr_summary(doc.ocr), "cover": core.ocr_summary(doc.cover)}
     errors = sum(len(m["errors"]) for m in metadata.values())
-    incomplete = errors or any(v is not None and not core.regular_frames(v) for v in [doc.ocr, doc.cover])
+    incomplete = errors or (a.video and "video_ocr" in missing) or any(v is not None and not core.regular_frames(v) for v in [doc.ocr, doc.cover])
     conflicts = [f for f in by["falsified_whitelist"] if f.get("conflict")]
     for f in by["high_risk_empirical"]:
         if f["provisional"]:
@@ -253,7 +253,7 @@ def to_md(r: dict) -> str:
                              f"占 {m['ocr_frame_ratio']:.1%}。首末命中 {m['ocr_span']}，中间可能有间断。")
             if "per_min" in m and "threshold" in m:
                 lines.append(f"- 每分钟 {m['per_min']} 次，同平台对照 P90 为 {m['threshold']}。")
-            for sample in f["samples"][:4]:
+            for sample in (f["samples"] if "ocr_segments_s" in m else f["samples"][:4]):
                 where = sample.get("t") or ""
                 if sample.get("cue_ranges"):
                     where = core._span([sample["cue_ranges"][0][0], sample["cue_ranges"][-1][1]])

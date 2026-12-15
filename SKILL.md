@@ -4,7 +4,7 @@ description: 为 AI 与科技类视频在小红书、抖音、视频号、B 站�
 license: MIT
 compatibility: 快检、校准和 init 只用 Python 3.10+ 标准库，可跨平台；画面动态度需要 ffmpeg 和 ffprobe；内置画面与封面 OCR 需要 macOS、swiftc 和 Vision，其他系统可导入外部 OCR 结果。只在 macOS 实测。
 metadata:
-  version: "0.6.0"
+  version: "0.7.0"
 ---
 
 # xhs-check
@@ -41,15 +41,17 @@ python3 scripts/setup.py init --srt-dir 我的字幕目录 --platform xhs --bran
 
 按实际平台、拟发布时间和使用版本核对输入，平台分开跑：
 
+**小红书视频发前预检必须传 `--video` 对最终成片抽帧做 OCR，禁止只扫 `--srt` 放行。** 即使口播完全没提产品，画面切到带域名和价格、购买、会员或下载入口的站外商业官网，也可能被小红书判定导流并限流。检查 `HB-XHS-SCREEN-OFFSITE-PRODUCT` 的每段命中，剪除切页段、同时遮罩地址栏和商业落地页，或换空白页演示，再扫新版。若 `missing_channels` 包含 `video_ocr`，预检未完成。内置 OCR 不可用时另跑一次 `--ocr-json` 导入同版成片的外部抽帧结果，两个参数互斥。
+
 ~~~bash
-python3 scripts/preflight_check.py --platform xhs --title "实际标题" --desc "实际正文" --srt input.srt --export-review-pack review
+python3 scripts/preflight_check.py --platform xhs --title "实际标题" --desc "实际正文" --srt input.srt --video input.mp4 --export-review-pack review
 ~~~
 
-有录屏、封面或快检告警时，追加 `--video input.mp4 --cover cover.png --save-ocr frames.json --save-cover-ocr cover.json`。非 macOS 系统给 `--video` 只算画面动态度，画面文字改用 `--ocr-json` 和 `--cover-json` 导入外部 OCR 结果，格式见 [预检结构](references/preflight-result.schema.json)。
+需要查封面并保存证据时，追加 `--cover cover.png --save-ocr frames.json --save-cover-ocr cover.json`。非 macOS 系统给 `--video` 只算画面动态度，画面文字改用 `--ocr-json` 和 `--cover-json` 导入外部 OCR 结果，格式见 [预检结构](references/preflight-result.schema.json)。
 
 - **字幕必须来自最终成片原声**：`--srt` 必须由最终导出视频的音轨直出转写，不要喂人工改过字或脱敏后的字幕文件。小红书机审与薯条审核直接识别成片原声，只改字幕文字、不剪掉或消音原声，脚本无法发现原声残留。
 - 商业合作方式用 `--commercial-mode` 声明，默认 `organic`（无商业合作）。走了蒲公英报备传 `pugongying`，品牌方私下合作、没走蒲公英传 `unreported`。不确定时先问用户，不要替用户猜。
-- 抽帧默认每 3 秒一张，首尾各 15 秒加密到每秒 2 帧。看 missing_channels、失败帧和文字置信度，读不清时核对原画面。
+- 抽帧默认每 3 秒一张，首尾各 15 秒加密到每秒 2 帧。快速切页加 `--ocr-interval 1`，逐段核对命中首末采样点附近的实际切换边界。看 missing_channels、失败帧和文字置信度，读不清时核对原画面。
 - 历史只用同平台、同账号、早于目标的发布。`--publish-at` 传 ISO 时间，缺时区按东八区。冷却窗口默认 24 小时，可在个人 `profile.json` 设置 `cooldown_hours`，单次用 `--repost-window-hours` 覆盖。12–24 小时内删稿重发风险较高，属于创作者实测运营约定，非平台公开阈值。
 - 派生版传 `--derived-from 母片ID`。同源要看双向：`child_in_parent` 是新版含于母片的比例，`parent_coverage` 是母片被保留的比例，`opening_same_s` 是开头连续相同的秒数。只看第一项，分不出“删掉一半、换了开场”和“几乎没删”。这三项和画面动态 `visual_motion` 只记录，不触发告警。
 - 派生版不要加 `--no-ops`。若仍跳过，报告会标 `ops_skipped_for_derived: true` 并至少给 WARN。

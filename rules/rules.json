@@ -1,6 +1,6 @@
 {
   "schema_version": "0.3.0",
-  "rules_version": "0.9.0",
+  "rules_version": "0.10.0",
   "throttle_diagnosis": {
     "provenance": "heuristic",
     "observe_hours": 2,
@@ -294,61 +294,6 @@
         "xhs"
       ],
       "confidence_cap_pct": 85
-    },
-    {
-      "id": "CW-REPOST-COOLDOWN",
-      "layer": "context_warn",
-      "lock": true,
-      "title": "短期同源重发，核对母片保留率与开头是否实质改写",
-      "platforms": [
-        "all"
-      ],
-      "scope": [
-        "ops"
-      ],
-      "detector": "repost_cooldown",
-      "thresholds": {
-        "window_hours": 24,
-        "jaccard": 0.5,
-        "containment": 0.6,
-        "title_ratio": 0.85
-      },
-      "evidence_level": "待验证假设",
-      "source": "创作者实测运营约定，12–24 小时内删稿重发风险较高，非平台公开阈值。默认 24 小时，可在个人 profile.json 自定义 cooldown_hours。",
-      "rationale": "冷却窗口只是运营间隔，平台阈值未知。单看「新版有多少含于母片」分不出“删掉一半母片、换了新开场”和“几乎没删”：作者账号里，前一种派生版 3 小时后发布仍正常起量，后一种（母片保留约 95%、开头 2 分半完全相同）曝光偏低。因此只提醒核对母片保留率和开头改写，不硬拦。",
-      "action_hint": "短期同源重发：请核对母片保留率 parent_coverage 与开头 opening_same_s 是否实质改写，再决定是否发；不据此断定处罚。",
-      "counterexamples": [
-        "删掉约一半母片、开头完全重写的派生版，短时间内同平台发布仍正常起量（作者账号）"
-      ],
-      "legacy_ids": [
-        "HB-REPOST-COOLDOWN"
-      ],
-      "provenance": "internal_convention"
-    },
-    {
-      "id": "CW-DUPLICATE-REPOST-ASSET",
-      "layer": "context_warn",
-      "title": "近期已发笔记使用过相同封面或相似标题",
-      "platforms": [
-        "xhs"
-      ],
-      "scope": [
-        "ops"
-      ],
-      "detector": "duplicate_repost_asset",
-      "thresholds": {
-        "window_hours": 24,
-        "title_ratio": 0.7,
-        "min_title_length": 6
-      },
-      "evidence_level": "作者单账号观察",
-      "provenance": "author_observation",
-      "source": "创作者实测运营约定，12–24 小时内删稿重发风险较高，非平台公开阈值。默认 24 小时，可在个人 profile.json 自定义 cooldown_hours。",
-      "rationale": "短时间删稿后沿用封面或标题重发，可能遇到同源查重、分发受限或较长的人工审核。素材相似本身无法证明删稿或限流。",
-      "action_hint": "检测到与 {window_hours} 小时内已发笔记共用相同封面或高度相似标题。小红书短时间删旧重发极易触发同源查重限流或人工长审核——建议更换全新封面、改写标题，并尽量避开 12–24 小时内连续重发。",
-      "counterexamples": [
-        "系列笔记可能共用标题前缀，内容不同可核对后忽略。"
-      ]
     },
     {
       "id": "CW-PAYMENT-ACTION",
@@ -962,26 +907,6 @@
       "provenance": "author_observation"
     },
     {
-      "id": "HY-HIGH-FREQUENCY",
-      "layer": "hypothesis",
-      "title": "同平台 24 小时内发布过密",
-      "platforms": [
-        "all"
-      ],
-      "scope": [
-        "ops"
-      ],
-      "detector": "high_frequency",
-      "thresholds": {
-        "window_hours": 24,
-        "max_posts": 3
-      },
-      "evidence_level": "待验证假设",
-      "rationale": "只按已登记的在先发布事件计数，频率与分发的关系未知。",
-      "action_hint": "间隔开发布，或先发常规选题。",
-      "provenance": "heuristic"
-    },
-    {
       "id": "WL-MODEL-NAMES",
       "layer": "falsified_whitelist",
       "lock": true,
@@ -1320,7 +1245,7 @@
     {
       "date": "2026-12-15",
       "rules_version": "0.6.0",
-      "change": "默认冷却窗口改为 24 小时。小红书预检对照发布历史，提醒封面文件相同或标题高度相似。"
+      "change": "新增发布历史中的标题与封面文件指纹登记。"
     },
     {
       "date": "2026-12-15",
@@ -1336,6 +1261,11 @@
       "date": "2026-12-15",
       "rules_version": "0.9.0",
       "change": "新增桌面边缘常驻图标和文件来源画面复核，提示发前与重发前全片排查。"
+    },
+    {
+      "date": "2026-12-15",
+      "rules_version": "0.10.0",
+      "change": "取消按重发间隔、标题或封面复用及短时发布数量触发的提醒。疑似静默限流时优先复查全片和原声字幕，清理露出并换标题、封面后可当天重发验证。"
     }
   ]
 }

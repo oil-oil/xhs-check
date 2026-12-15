@@ -263,28 +263,18 @@ class TestPreflight(Base):
                                           "status": "throttled", "published_at": pub, "corpus_ref": ref},
                                          ensure_ascii=False) + "\n", encoding="utf-8")
 
-    def test_repost_within_24h_is_context_warn_not_block(self):
+    def test_prior_distribution_warning_is_independent_of_elapsed_time(self):
         s = srt([f"第{i}句讲 Remotion 用 React 组件写画面和逐帧渲染的原理" for i in range(15)], self.tmp / "r.srt")
-        self._seed_case(10, s)
-        code, r = self.check("--srt", str(s), "--title", "同一个视频 v2")
-        self.assertEqual(code, 10)
-        self.assertEqual(r["verdict"], "WARN")
-        item = next(f for f in r["findings"] if f["rule_id"] == "CW-REPOST-COOLDOWN")
-        self.assertEqual(item["layer"], "context_warn")
-        self.assertIn("parent_coverage", item["action_hint"])
-        self.assertEqual(item["metrics"]["source_overlap"][0]["parent_coverage"], 1.0)
-        self.assertIn("CW-DERIVED-FROM-THROTTLED", self.ids(r))
-        rules = core.load_rules(RULES)
-        cool = next(x for x in rules["rules"] if x["id"] == "CW-REPOST-COOLDOWN")
-        self.assertIn("HB-REPOST-COOLDOWN", cool["legacy_ids"])
-        self.assertIn("parent_coverage", cool["action_hint"])
-
-    def test_repost_outside_window_only_derived_warn(self):
-        s = srt([f"第{i}句讲 Remotion 用 React 组件写画面和逐帧渲染的原理" for i in range(15)], self.tmp / "r.srt")
-        self._seed_case(25, s)
-        code, r = self.check("--srt", str(s), "--title", "全新标题")
-        self.assertNotIn("CW-REPOST-COOLDOWN", self.ids(r))
-        self.assertEqual(code, 10)
+        for hours in (0.5, 96):
+            with self.subTest(hours=hours):
+                self._seed_case(hours, s)
+                code, r = self.check("--srt", str(s), "--title", "全新标题")
+                self.assertEqual(code, 10)
+                self.assertEqual(self.ids(r), {"CW-DERIVED-FROM-THROTTLED"})
+                schema = json.loads((SKILL / "references/preflight-result.schema.json").read_text())
+                self.assertIn(r["schema_version"], schema["properties"]["schema_version"]["enum"])
+                self.assertIn(r["findings"][0]["evidence_level"],
+                              schema["$defs"]["finding"]["properties"]["evidence_level"]["enum"])
 
     def test_usage_error_exit_2(self):
         code, _ = self.check()
@@ -292,48 +282,27 @@ class TestPreflight(Base):
 
 
 class TestRepostAssets(Base):
-    rule = "CW-DUPLICATE-REPOST-ASSET"
-    prior = dict(id="old", platform="xhs", published_at="2026-01-01T12:00", title="一二三四五六七八九十")
-    target = ("--publish-at", "2026-01-02T12:00")
+    prior = dict(id="old", platform="xhs", published_at="2026-01-01T12:00", title="用组件实现逐帧渲染")
+    target = ("--publish-at", "2026-01-01T12:30")
 
-    def test_window_boundary_and_overrides(self):
-        core.save_cases([self.prior], self.cases)
-        args = ("--title", self.prior["title"])
-        expected = {self.rule, "CW-REPOST-COOLDOWN"}
-        self.assertEqual(self.ids(self.check(*args, *self.target)[1]), expected)
-        later = ("--publish-at", "2026-01-02T12:00:01")
-        self.assertEqual(self.check(*args, *later)[0], 0)
-        (self.cases.parent / "profile.json").write_text('{"cooldown_hours":36}')
-        report = self.check(*args, *later)[1]
-        self.assertEqual(self.ids(report), expected)
-        self.assertIn("36 小时", next(f["action_hint"] for f in report["findings"] if f["rule_id"] == self.rule))
-        self.assertEqual(self.check(*args, *later, "--repost-window-hours", "12")[0], 0)
-
-    def test_title_threshold_and_minimum(self):
-        core.save_cases([self.prior], self.cases)
-        code, report = self.check(*self.target, "--title", "一，二 三四五六七！甲乙丙", "--strict")
-        self.assertEqual(code, 10)
-        self.assertEqual(self.ids(report), {self.rule})
-        f = report["findings"][0]
-        self.assertEqual((f["layer"], f["provenance"], f["confidence_cap_pct"]),
-                         ("context_warn", "author_observation", 50))
-        schema = json.loads((SKILL / "references/preflight-result.schema.json").read_text())
-        self.assertIn(report["schema_version"], schema["properties"]["schema_version"]["enum"])
-        self.assertIn(f["evidence_level"], schema["$defs"]["finding"]["properties"]["evidence_level"]["enum"])
-        self.assertIn("24 小时", f["action_hint"])
-        self.assertIn("70%", f["samples"][0]["text"])
-        self.assertNotIn(self.rule, self.ids(self.check(*self.target, "--title", "一二三四五六甲乙丙丁")[1]))
-        core.save_cases([dict(self.prior, title="一二三四五")], self.cases)
-        self.assertNotIn(self.rule, self.ids(self.check(*self.target, "--title", "一 二，三四五六")[1]))
-
-    def test_only_same_account_prior_xhs_publications(self):
-        for change in (dict(platform="douyin"), dict(account="other"), dict(status="unpublished"),
-                       dict(published_at=None), dict(published_at=self.target[1])):
-            core.save_cases([{**self.prior, **change}], self.cases)
-            self.assertEqual(self.check(*self.target, "--title", self.prior["title"])[0], 0, change)
-        core.save_cases([self.prior], self.cases)
-        for skip in (("--no-ops",), ("--exclude-case", "old")):
-            self.assertEqual(self.check(*self.target, "--title", self.prior["title"], *skip)[0], 0)
+    def test_same_account_republish_within_hour(self):
+        sub = srt(["今天用组件实现逐帧渲染，看看如何控制画面变化"], self.tmp / "demo.srt")
+        doc = core.Doc(self.prior["title"], cues=core.parse_subtitle(sub)[0])
+        ref = core.save_corpus("old", doc, self.cases.parent / "corpus")
+        prior = dict(self.prior, account="demo", corpus_ref=ref, status="normal", topic_key="demo")
+        for count in (1, 3):
+            if count == 3:
+                # 升级前遗留的账号配置不应重新启用时间告警。
+                (self.cases.parent / "profile.json").write_text(json.dumps(dict(PROFILE, cooldown_hours=72)))
+            core.save_cases([dict(prior, id=f"v{i}", published_at=f"2026-01-01T12:0{i}") for i in range(count)],
+                            self.cases)
+            for title in (prior["title"], "动画中的时间控制"):
+                with self.subTest(count=count, title=title):
+                    code, report = self.check(*self.target, "--account", "demo", "--srt", str(sub),
+                                              "--title", title, "--strict")
+                    self.assertEqual(code, 0)
+                    self.assertEqual(report["coverage"]["history_cases"], count)
+                    self.assertEqual(report["findings"], [])
 
     def test_draft_rechecks_never_record_attempts(self):
         before = {p.name: p.read_bytes() for p in self.cases.parent.iterdir()}
@@ -368,13 +337,14 @@ class TestRepostAssets(Base):
             self.assertNotIn(image.name, self.cases.read_text())
             self.assertNotIn(str(self.tmp), self.cases.read_text())
             image = image.rename(self.tmp / "renamed.png")
-            code, report = check_cover(self.target[1])
-            self.assertEqual(code, 10)
-            self.assertEqual(self.ids(report), {self.rule})
-            self.assertIn("SHA-256", report["findings"][0]["samples"][0]["text"])
-            self.assertEqual(check_cover("2026-01-02T12:01")[0], 0)
-            image.write_bytes(b"different")
-            self.assertEqual(check_cover(self.target[1])[0], 0)
+            for title, data in ((self.prior["title"], b"synthetic cover"), ("动画中的时间控制", b"different")):
+                image.write_bytes(data)
+                out = io.StringIO()
+                with redirect_stdout(out):
+                    code = preflight.main([*args, *self.target, "--format", "json", "--cover", str(image),
+                                           "--title", title])
+                self.assertEqual(code, 0)
+                self.assertEqual(json.loads(out.getvalue())["findings"], [])
 
 
 class TestRecordOutcome(Base):
@@ -545,8 +515,12 @@ class TestEvidence(Base):
         rows.append(dict(rows[0],id="prior",published_at="2026-12-12T16:00+08:00",outcome_at="2026-12-12T17:01+08:00"))
         core.save_cases(rows,self.cases)
         code, r = self.check(*args)
-        self.assertEqual(code,10)
-        self.assertEqual(self.ids(r),{"CW-REPOST-COOLDOWN"})
+        self.assertEqual(code, 0)
+        rows[-1]["outcome_at"] = "2026-12-12T16:59+08:00"
+        core.save_cases(rows, self.cases)
+        code, r = self.check(*args)
+        self.assertEqual(code, 10)
+        self.assertEqual(self.ids(r), {"CW-DERIVED-FROM-THROTTLED"})
         self.assertEqual(r["findings"][0]["layer"],"context_warn")
         self.assertEqual(r["findings"][0]["metrics"]["matches"],1)
 
@@ -910,7 +884,7 @@ class TestPublicEngine(Base):
         code, r = self.check("--title", "测试")
         self.assertEqual(r["baseline_source"], "personal_init")
         prof = json.loads((self.cases.parent / "profile.json").read_text())
-        self.assertEqual(prof["cooldown_hours"], 24)
+        self.assertNotIn("cooldown_hours", prof)
         self.assertEqual(prof["own_brands"], PROFILE["own_brands"] + ["foo ?studio"])
         self.assertEqual(prof["status_thresholds"], PROFILE["status_thresholds"])
 

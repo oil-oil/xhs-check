@@ -44,6 +44,10 @@ class Diagnosis(unittest.TestCase):
             self.assertIn(phrase, "".join(r["notes"]))
         self.assertIn("无违规通知不代表没违规", "".join(r["notes"]))
         self.assertIn("--all-frames", r["actions"][0])
+        actions = "".join(r["actions"])
+        for phrase in ("字幕", "Dock", "微信", "标题", "封面", "当天"):
+            self.assertIn(phrase, actions)
+        self.assertNotRegex(actions, r"冷却|(?:24|72)\s*(?:小时|h)")
         self.check("low", 10, 81, 360, "--baseline-views", "800")
         self.check("low", 10, 80, 359, "--baseline-views", "800")
         self.check("low", 10, 80, 360, "--history-views", "800,900")

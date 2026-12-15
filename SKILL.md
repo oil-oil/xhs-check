@@ -4,7 +4,7 @@ description: 为 AI 与科技类视频在小红书、抖音、视频号、B 站�
 license: MIT
 compatibility: 快检、校准和 init 只用 Python 3.10+ 标准库，可跨平台；画面动态度需要 ffmpeg 和 ffprobe；内置画面与封面 OCR 需要 macOS、swiftc 和 Vision，其他系统可导入外部 OCR 结果。只在 macOS 实测。
 metadata:
-  version: "0.9.0"
+  version: "0.10.0"
 ---
 
 # xhs-check
@@ -15,7 +15,7 @@ metadata:
 
 引擎目录只读。规则包 `rules/rules.json` 运行时不改写，升级 Skill 不会丢数据。个人数据全部在个人数据空间，默认是 `~/.xhs-check/`，可用 `--data-dir` 或环境变量 `XHS_CHECK_HOME` 改到别处：
 
-- `profile.json`：自家品牌、域名、付费档位、禁止外链的平台、补充白名单、播放分档、冷却时长、规则覆盖。
+- `profile.json`：自家品牌、域名、付费档位、禁止外链的平台、补充白名单、播放分档、规则覆盖。
 - `cases.jsonl` 与 `corpus/`：发后登记的事件和字幕、OCR 语料。
 - `baseline_samples.jsonl`：init 导入的基线字幕索引。
 - `calibration/`：校准报告和 `state.json` 统计。
@@ -35,7 +35,8 @@ python3 scripts/diagnose_throttle.py --views 40 --elapsed-hours 8 --history-view
 - 手填正常播放列表优先按中位数比较，另报均值及两项占比。仅有均值用 `--baseline-views 1000`，中位数和条数留空。
 - 两者都省略就读 `~/.xhs-check/cases.jsonl`，按 `--account`（默认 default）筛选小红书正常分发及旧版正常、爆款代理记录。已登记的当前笔记用 `--exclude-case 事件ID` 排除。每条取最接近当前时长的快照（允许上下浮动 20%）。只有累计播放时单列对比，补问同龄数据。没有基线时不猜。
 - 经验阈值见 [规则包](rules/rules.json)。不足 2 小时暂不判定。满 2 小时低于基线 50% 继续观察，达到 50% 视为正常或更高。满 6 小时且不超过 10% 才提示高度疑似静默限流。列表或快照少于 3 条不升级。仅有手填均值时提醒样本量未知。对照非粉曝光和留存排除选题差异。
-- 追加 `--video input.mp4 --srt input.srt` 联动复查。① 对成片全帧 OCR，核对站外产品、域名、定价和购买入口。可单跑 `python3 scripts/preflight_check.py --video input.mp4 --all-frames`，耗时和临时磁盘用量随帧数增长，只有字幕或缺失 video_ocr 时画面未查。② 查 24 小时内重发同素材和初期频繁编辑。③ 确认问题后剪除或遮罩，复查后再考虑删旧重发，不要只改标题硬等。
+- 追加 `--video input.mp4 --srt input.srt` 联动复查。对成片全帧 OCR，核对站外产品、域名、定价和购买入口。可单跑 `python3 scripts/preflight_check.py --video input.mp4 --all-frames`，耗时和临时磁盘用量随帧数增长，只有字幕或缺失 video_ocr 时画面未查。
+- 优先逐段核对画面和原声字幕，尤其是站外商业官网、左侧 Dock 或底部任务栏的常驻图标、顶部菜单栏和文件列表里的微信来源标签。清理露出并复查全片后，换标题和封面即可当天重发验证，无需等待固定时长。一次实测中，创作者完成这些修改后当天重发，流量恢复正常。多项改动同时发生，无法单独归因，也不能保证每次都恢复。
 - 诊断只读，不自动登记、删稿或重发。`--format json` 的 level 单列分发判断，正常返回 0，其余返回 10。联动素材复查取较高退出码，20 仅表示素材触发硬拦截。
 
 ## 首次使用
@@ -76,7 +77,7 @@ python3 scripts/preflight_check.py --platform xhs --title "实际标题" --desc 
 - **字幕必须来自最终成片原声**：`--srt` 必须由最终导出视频的音轨直出转写，不要喂人工改过字或脱敏后的字幕文件。小红书机审与薯条审核直接识别成片原声，只改字幕文字、不剪掉或消音原声，脚本无法发现原声残留。
 - 商业合作方式用 `--commercial-mode` 声明，默认 `organic`（无商业合作）。走了蒲公英报备传 `pugongying`，品牌方私下合作、没走蒲公英传 `unreported`。不确定时先问用户，不要替用户猜。
 - 抽帧默认每 3 秒一张，首尾各 15 秒加密到每秒 2 帧。快速切页加 `--ocr-interval 1`，逐段核对命中首末采样点附近的实际切换边界。看 missing_channels、失败帧和文字置信度，读不清时核对原画面。
-- 历史只用同平台、同账号、早于目标的发布。`--publish-at` 传 ISO 时间，缺时区按东八区。冷却窗口默认 24 小时，可在个人 `profile.json` 设置 `cooldown_hours`，单次用 `--repost-window-hours` 覆盖。12–24 小时内删稿重发风险较高，属于创作者实测运营约定，非平台公开阈值。
+- 历史只用同平台、同账号、早于目标的发布。`--publish-at` 传 ISO 时间，缺时区按东八区。
 - 派生版传 `--derived-from 母片ID`。同源要看双向：`child_in_parent` 是新版含于母片的比例，`parent_coverage` 是母片被保留的比例，`opening_same_s` 是开头连续相同的秒数。只看第一项，分不出“删掉一半、换了开场”和“几乎没删”。这三项和画面动态 `visual_motion` 只记录，不触发告警。
 - 派生版不要加 `--no-ops`。若仍跳过，报告会标 `ops_skipped_for_derived: true` 并至少给 WARN。
 - 证据包含未发布素材，只在本地使用。
@@ -95,15 +96,14 @@ python3 scripts/preflight_check.py --platform xhs --title "实际标题" --desc 
 
 ## 小红书发后发现错误怎么办
 
-- 错一个字幕、读错一个字，优先在评论区勘误。不要在 12–24 小时内删稿后沿用同一封面或标题重发。
-- 冷启动期尽量避免频繁二次编辑。原地改封面或正文可能重新进入人工审核队列，打断原有推荐。
-- 涉及严重隐私泄露或关键事实错误时，先立即下架处理。确需重发，修正后换全新封面、重写标题，至少间隔 12 小时，尽量等满 24 小时。
+- 错一个字幕、读错一个字，优先在评论区勘误。
+- 涉及严重隐私泄露或关键事实错误时，立即下架修正。
 
 ## 发布后登记
 
-小红书预检只读个人 `cases.jsonl`。实际发布后用 `add` 登记 `--published-at`、`--title` 和 `--cover`，删稿后保留该事件。封面只用文件 SHA-256 比对，不存原图或路径。仅传 `--cover-json` 无法比对文件。反复检查未发草稿不会留下发布记录。
+小红书预检只读个人 `cases.jsonl`。实际发布后用 `add` 登记 `--published-at`、`--title` 和 `--cover`，删稿后保留该事件。登记封面文件的 SHA-256，不存原图或路径。反复检查未发草稿不会留下发布记录。
 
-`CW-DUPLICATE-REPOST-ASSET` 对照同账号已登记的在先发布，不必等审核回执。封面哈希相同，或两边标题去掉空白和标点后都至少 6 字且字符相似度 ≥70%，只给 WARN。旧记录缺封面哈希时仍可比较标题。
+重发间隔、标题相似、封面复用和短时发稿数量均不触发提醒。若字幕与已有分发异常记录的素材高度重合，提示复核原片和本次改动。仅凭同源无法判断限流原因。
 
 一次发布对应一个 event_id。同一文件重发沿用 asset_id，同题重剪或拆条沿用 topic，派生版加 `--derived-from`。只填有证据的值。
 

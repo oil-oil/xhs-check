@@ -310,7 +310,7 @@
     },
     "ops_skipped_for_derived": {
       "type": "boolean",
-      "description": "派生版用 --no-ops 跳过同源/频率检查时为 true，结果不能当作全项通过"
+      "description": "派生版用 --no-ops 跳过同源检查时为 true，结果不能当作全项通过"
     },
     "ops_skipped_warning": {
       "type": [

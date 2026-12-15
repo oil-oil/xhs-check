@@ -23,9 +23,7 @@ from pathlib import Path
 
 import desktop_edges
 
-DEFAULT_COOLDOWN_HOURS = 24
-REPOST_DETECTORS = {"repost_cooldown", "duplicate_repost_asset"}
-OPS_DETECTORS = REPOST_DETECTORS | {"derived_from_throttled", "high_frequency"}
+OPS_DETECTORS = {"derived_from_throttled"}
 SCHEMA_VERSION = "0.3.0"
 SKILL_DIR = Path(__file__).resolve().parent.parent
 RULES_PATH = SKILL_DIR / "rules" / "rules.json"
@@ -770,7 +768,7 @@ def history_before(cases, doc, *, require_result=False, include_declared=False):
         if (not pt or pt >= now or c.get("platform") != doc.platform
                 or c.get("account", "default") != doc.account or c.get("status") == "unpublished"):
             continue
-        # 素材提醒可用作者登记的发布时间，无需等回执。其他规则与校准仍沿用原证据要求。
+        # 覆盖统计可计入作者登记的发布。规则与校准仍沿用原证据要求。
         if (not include_declared and ("review_axis" in c or "receipt_verified" in c)
                 and not verified(c) and not c.get("documented_publication")):
             continue
@@ -783,79 +781,25 @@ def history_before(cases, doc, *, require_result=False, include_declared=False):
         yield c
 
 
-def duplicate_asset_reasons(title, cover_sha256, case, thresholds):
-    reasons = []
-    if cover_sha256 and cover_sha256 == case.get("cover_sha256"):
-        reasons.append("封面 SHA-256 相同")
-    prior = compact(case.get("title"))
-    if min(len(title), len(prior)) >= thresholds["min_title_length"]:
-        ratio = difflib.SequenceMatcher(None, title, prior, autojunk=False).ratio()
-        if ratio >= thresholds["title_ratio"]:
-            reasons.append(f"标题相似度 {ratio:.0%}")
-    return reasons
-
-
 def eval_ops(rule, doc: Doc, ctx) -> dict | None:
-    kind = rule["detector"]
-    th = rule.get("thresholds", {})
-    history = history_before(ctx.get("cases", []), doc, require_result=kind == "derived_from_throttled",
-                             include_declared=kind == "duplicate_repost_asset")
-    cases = sorted(history, key=lambda c: parse_time(c["published_at"]), reverse=True)
-    now = parse_time(doc.published_at) or datetime.now(CST)
     text = doc.sub_text()
+    if not text:
+        return None
+    th = rule.get("thresholds", {})
+    history = history_before(ctx.get("cases", []), doc, require_result=True)
+    cases = sorted(history, key=lambda c: parse_time(c["published_at"]), reverse=True)
     samples = []
-    if kind in REPOST_DETECTORS:
-        win = ctx.get("repost_window_hours") or th.get("window_hours", DEFAULT_COOLDOWN_HOURS)
-        title = compact(doc.title)
-        for c in cases:
-            pt = parse_time(c["published_at"])
-            if now - pt > timedelta(hours=win):
-                break
-            hours = round((now - pt).total_seconds() / 3600, 1)
-            if kind == "duplicate_repost_asset":
-                reasons = duplicate_asset_reasons(title, doc.cover_sha256, c, th)
-                if reasons:
-                    samples.append({"scope": "ops", "t": None,
-                                    "text": f"{c['id']}（{hours}h 前发布）" + "、".join(reasons)})
-                continue
-            sim = similarity(text, ctx["case_text"](c)) if text else {"jaccard": 0, "containment": 0}
-            tr = title_ratio(doc.title, c.get("title", "")) if doc.title else 0
-            if sim["jaccard"] >= th.get("jaccard", 0.5) or sim["containment"] >= th.get("containment", 0.6) \
-                    or tr >= th.get("title_ratio", 0.85):
-                detail = f"字幕 Jaccard {sim['jaccard']} / 包含度 {sim['containment']}"
-                overlap = None
-                if text and ctx.get("case_doc"):
-                    overlap, detail = _overlap_text(doc, ctx["case_doc"](c))
-                    overlap["parent_id"], overlap["hours_since"] = c["id"], hours
-                samples.append({"scope": "ops", "t": None, "source_overlap": overlap,
-                                "text": f"{c['id']}《{c.get('title','')}》{hours}h 前发布，{detail} / 标题相似 {tr}"})
-        if samples and kind == "duplicate_repost_asset":
-            return {"metrics": {"matches": len(samples), "window_hours": win}, "samples": samples[:5],
-                    "action_hint": rule["action_hint"].replace("{window_hours}", f"{win:g}")}
-        if samples:
-            return {"metrics": {"matches": len(samples), "window_hours": win,
-                                "source_overlap": [x["source_overlap"] for x in samples[:5] if x.get("source_overlap")]},
-                    "samples": samples[:5]}
-    elif kind == "derived_from_throttled":
-        if not text:
-            return None
-        for c in cases:
-            if outcome(c) != "bad":
-                continue
-            sim = similarity(text, ctx["case_text"](c))
-            if sim["containment"] >= th.get("containment", 0.6):
-                detail = f"包含度 {sim['containment']}（Jaccard {sim['jaccard']}）"
-                if ctx.get("case_doc"):
-                    _, detail = _overlap_text(doc, ctx["case_doc"](c))
-                samples.append({"scope": "ops", "t": None, "text": f"与有分发异常线索的 {c['id']}《{c.get('title','')}》{detail}"})
-        if samples:
-            return {"metrics": {"matches": len(samples)}, "samples": samples[:5]}
-    elif kind == "high_frequency":
-        win = th.get("window_hours", 24)
-        n = sum(now - parse_time(c["published_at"]) <= timedelta(hours=win) for c in cases)
-        if n >= th.get("max_posts", 3):
-            return {"metrics": {"posts_in_window": n, "window_hours": win},
-                    "samples": [{"scope": "ops", "t": None, "text": f"过去 {win}h 本平台已登记 {n} 条发布"}]}
+    for c in cases:
+        if outcome(c) != "bad":
+            continue
+        sim = similarity(text, ctx["case_text"](c))
+        if sim["containment"] >= th.get("containment", 0.6):
+            detail = f"包含度 {sim['containment']}（Jaccard {sim['jaccard']}）"
+            if ctx.get("case_doc"):
+                _, detail = _overlap_text(doc, ctx["case_doc"](c))
+            samples.append({"scope": "ops", "t": None, "text": f"与有分发异常线索的 {c['id']}《{c.get('title','')}》{detail}"})
+    if samples:
+        return {"metrics": {"matches": len(samples)}, "samples": samples[:5]}
     return None
 
 
@@ -1175,8 +1119,6 @@ def load_rules(path=RULES_PATH, profile: dict | None = None, state: dict | None 
             r.update({k: v for k, v in o.items() if k != "thresholds"})
             if "thresholds" in o:
                 r["thresholds"] = {**r.get("thresholds", {}), **o["thresholds"]}
-        if r["detector"] in REPOST_DETECTORS and profile.get("cooldown_hours"):
-            r.setdefault("thresholds", {})["window_hours"] = profile["cooldown_hours"]
     rules["legacy_alias"] = alias
     rules["profile_loaded"] = bool(profile)
     if state:

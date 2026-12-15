@@ -402,11 +402,8 @@ def summarize(votes, minimum):
 def channel_sets(rule):
     """混合规则主表必须有视频 OCR，文本和封面拆为额外同覆盖层。"""
     scopes = rule["scope"]
-    if rule["detector"] == "duplicate_repost_asset":
-        return [("title",), ("cover_sha256",)]
     if "ops" in scopes:
-        return [("subtitle", "title")] if rule["detector"] == "repost_cooldown" else [
-            ("subtitle",) if rule["detector"] == "derived_from_throttled" else ("ops",)]
+        return [("subtitle",)]
     if scopes == ["inputs"]:
         return [("inputs",)]  # 只看发布者声明（如 --commercial-mode），历史记录按默认 organic 计
     groups = []

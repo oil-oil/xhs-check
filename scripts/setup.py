@@ -56,15 +56,12 @@ def collect(a) -> list[Path]:
 
 def merge_profile(old: dict, a) -> dict:
     new = dict(old)
-    new.setdefault("cooldown_hours", core.DEFAULT_COOLDOWN_HOURS)
     for arg, key in LIST_KEYS.items():
         vals = getattr(a, arg) or []
         if vals:
             new[key] = list(dict.fromkeys(list(old.get(key) or []) + vals))
     if a.viral_views and a.normal_views:
         new["status_thresholds"] = {"viral": a.viral_views, "normal": a.normal_views}
-    if a.cooldown_hours:
-        new["cooldown_hours"] = a.cooldown_hours
     return new
 
 
@@ -126,7 +123,6 @@ def main(argv=None) -> int:
     s.add_argument("--whitelist", action="append", help="补充放行的工具或模型名（正则）")
     s.add_argument("--viral-views", type=int, help="爆款播放分档（按你的账号量级）")
     s.add_argument("--normal-views", type=int, help="正常播放分档")
-    s.add_argument("--cooldown-hours", type=float, help="同源重发提醒窗口，默认 24")
     s.add_argument("--dry-run", action="store_true")
     a = p.parse_args(argv)
     if sys.version_info < (3, 10):
@@ -134,7 +130,7 @@ def main(argv=None) -> int:
         return 2
     try:
         if a.cmd == "init" and not (a.srt or a.srt_dir or any(getattr(a, k) for k in LIST_KEYS)
-                                    or a.viral_views or a.cooldown_hours):
+                                    or a.viral_views):
             p.error("init 至少需要 --srt/--srt-dir 或一项 profile 参数")
         return {"doctor": cmd_doctor, "init": cmd_init}[a.cmd](a)
     except (ValueError, OSError) as exc:

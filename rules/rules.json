@@ -1,6 +1,6 @@
 {
   "schema_version": "0.3.0",
-  "rules_version": "0.10.0",
+  "rules_version": "0.11.0",
   "throttle_diagnosis": {
     "provenance": "heuristic",
     "observe_hours": 2,
@@ -14,7 +14,8 @@
     "作者单账号观察": "作者单一 AI 技术账号的案例观察（相关性，非因果，未达 3 个独立异常选题）；用你的数据 recalibrate 前置信度封顶 50%",
     "用户声明的平台禁令": "你在 profile.json 中声明的平台约定",
     "待验证假设": "合理推断，尚无足够案例支撑",
-    "平台审核回执": "平台曾反馈站外产品或图标露出，具体检测条件为本地判断"
+    "平台审核回执": "平台曾反馈站外产品或图标露出，具体检测条件为本地判断",
+    "作者声明的提醒策略": "作者指定的复核范围，未验证为平台禁词或限流原因"
   },
   "provenance": {
     "platform_text": "平台明文",
@@ -993,7 +994,7 @@
         "作者账号多期高播在标题和口播里直接使用 Claude、GPT 等模型全名"
       ],
       "rationale": "多条历史高播都直接提及模型名，单独出现不足以判断限流。只能说明“出现不必然受限”，不是平台保证。",
-      "action_hint": "无需修改，不要改成缩写或谐音。",
+      "action_hint": "一般无需修改或缩写。小红书 AI 竞品提醒独立复核，白名单不抵消该提醒。",
       "provenance": "author_observation",
       "yield_to_trade": false
     },
@@ -1229,6 +1230,43 @@
       "counterexamples": [
         "口播、标题、普通讨论和正文中的平台名不触发本条。"
       ]
+    },
+    {
+      "id": "CW-XHS-AI-COMPETITOR-UNREPORTED",
+      "title": "未走蒲公英线上合作时的 AI 竞品露出",
+      "layer": "context_warn",
+      "lock": true,
+      "platforms": [
+        "xhs"
+      ],
+      "scope": [
+        "title",
+        "desc",
+        "tags",
+        "subtitle",
+        "ocr"
+      ],
+      "provenance": "internal_convention",
+      "evidence_level": "作者声明的提醒策略",
+      "confidence_cap_pct": 50,
+      "detector": "regex",
+      "patterns": [
+        "豆\\s*包(?:\\s*(?:工\\s*作(?:\\s*台)?|办\\s*公|爱\\s*学))?",
+        "(?:通\\s*义\\s*)?千\\s*问|腾\\s*讯\\s*元\\s*宝",
+        "(?<![a-z0-9])(?:dou\\s*bao|qo\\s*der|(?:work|code|ai|office|dev|coding|chat|data|excel|ppt|doc|agent)\\s*buddy)(?![a-z])",
+        "(?:办公|编程|代码|智能|腾讯)\\s*buddy(?![a-z])|(?<![a-z])buddy\\s*(?:插件|客户端|编程助手|办公助手|智能体|这款(?:工具|软件|应用))"
+      ],
+      "thresholds": {
+        "skip_modes": [
+          "pugongying"
+        ],
+        "join_lines": true
+      },
+      "rationale": "作者将这些国内大厂产品列为小红书 AI 生态高敏竞品。未走蒲公英线上合作时，直接提及或画面露出可能引发未报备商单或站外竞品导流审查。仅作提醒，不能据此判定商单或限流。",
+      "action_hint": "请核对国内大厂 AI 竞品露出，留意未报备商单或站外竞品导流风险。商单请走小红书蒲公英线上合作，报备后用 --commercial-mode pugongying 复检。非合作内容建议改称「国产语音或办公 AI 工具」，同步修改原声和字幕，裁剪或遮盖画面中的产品名。",
+      "counterexamples": [
+        "普通英文称呼 my buddy、hey buddy 和单独的 Claude、GPT、Gemini 不触发本条。"
+      ]
     }
   ],
   "changelog": [
@@ -1266,6 +1304,11 @@
       "date": "2026-12-15",
       "rules_version": "0.10.0",
       "change": "取消按重发间隔、标题或封面复用及短时发布数量触发的提醒。疑似静默限流时优先复查全片和原声字幕，清理露出并换标题、封面后可当天重发验证。"
+    },
+    {
+      "date": "2026-12-16",
+      "rules_version": "0.11.0",
+      "change": "小红书标题、正文、标签、字幕或画面 OCR 出现指定 AI 竞品时，organic 和 unreported 均提醒，pugongying 豁免本条。该策略由作者声明。"
     }
   ]
 }

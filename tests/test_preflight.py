@@ -59,6 +59,56 @@ class Base(unittest.TestCase):
         return {f["rule_id"] for f in r[key]}
 
 
+class TestAICompetitor(Base):
+    rule_id = "CW-XHS-AI-COMPETITOR-UNREPORTED"
+
+    def test_five_channels_and_modes(self):
+        for channel, name in (("title", "豆包工作"), ("desc", "千问"), ("tags", "#Code Buddy"),
+                              ("subtitle", "WorkBuddy"), ("ocr", "Qoder")):
+            args = ["--" + channel, name]
+            if channel == "subtitle":
+                args = ["--srt", str(srt(["开场", name], self.tmp / "sample.srt"))]
+            elif channel == "ocr":
+                path = self.tmp / "screen.json"
+                path.write_text(json.dumps([{"t": 3, "lines": [[name, [0, 0, .2, .1]]]}]), encoding="utf-8")
+                args = ["--ocr-json", str(path)]
+            for mode, expected in (("organic", 10), ("unreported", 20), ("pugongying", 0)):
+                with self.subTest(channel=channel, mode=mode):
+                    code, result = self.check(*args, "--commercial-mode", mode)
+                    self.assertEqual(code, expected)
+                    if mode == "pugongying":
+                        self.assertNotIn(self.rule_id, self.ids(result))
+                        continue
+                    self.assertIn(self.rule_id, self.ids(result))
+                    f = next(f for f in result["findings"] if f["rule_id"] == self.rule_id)
+                    self.assertEqual((f["layer"], f["provenance"], f["evidence_level"]),
+                                     ("context_warn", "internal_convention", "作者声明的提醒策略"))
+                    self.assertEqual(f["samples"][0]["scope"], channel)
+                    if channel in ("subtitle", "ocr"):
+                        self.assertEqual(f["samples"][0]["time_s"], 3)
+                    for word in ("蒲公英", "非合作", "遮盖"):
+                        self.assertIn(word, f["action_hint"])
+
+    def test_organic_names_in_title_subtitle_and_screen(self):
+        rules = core.load_rules(RULES, PROFILE)
+        for name in ("豆包", "豆包工作", "豆 包 办 公", "豆包工作台", "豆包爱学", "Doubao", "通 义 千 问",
+                     "千问", "腾讯元宝", "WorkBuddy", "WORK Buddy", "CodeBuddy", "code buddy", "AI Buddy",
+                     "DevBuddy", "办公 Buddy", "Buddy 插件", "Qoder", "qO der"):
+            for key, value in (("title", name), ("cues", [(0, 3, name)]),
+                               ("ocr", [{"t": 1, "lines": [[name, [0, 0, .2, .1]]]}])):
+                with self.subTest(name=name, key=key):
+                    findings = core.evaluate(rules, core.Doc(**{key: value}), {})
+                    self.assertIn(self.rule_id, {f["rule_id"] for f in findings})
+
+    def test_ordinary_words_and_other_platforms(self):
+        for title in ("my buddy, hey buddy, study buddy", "Claude GPT Gemini Qwen", "NetworkBuddy Qoderly 元宝"):
+            code, result = self.check("--title", title)
+            self.assertEqual(code, 0)
+            self.assertNotIn(self.rule_id, self.ids(result))
+        _, result = self.check("--platform", "douyin", "--title", "豆包工作 WorkBuddy 千问 Qoder")
+        self.assertNotIn(self.rule_id, self.ids(result))
+
+
 class TestDesktopScreen(Base):
     edge = "CW-XHS-DESKTOP-EDGE"
     source = "CW-XHS-FILE-SOURCE"

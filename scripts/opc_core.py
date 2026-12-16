@@ -353,7 +353,11 @@ def _text_scopes(doc: Doc, scopes, window=None) -> list[tuple[str, float | None,
         if s == "title":
             out.append(("title", None, norm(doc.title)))
         elif s == "desc":
-            out.append(("desc", None, norm(doc.desc + " " + doc.tags)))
+            # 旧规则将标签合入正文，显式声明 tags 时单独定位。
+            text = doc.desc if "tags" in scopes else doc.desc + " " + doc.tags
+            out.append(("desc", None, norm(text)))
+        elif s == "tags":
+            out.append(("tags", None, norm(doc.tags)))
         elif s == "subtitle":
             out += [("subtitle", c[0], norm(c[2])) for c in doc.cues
                     if (t0 is None or c[0] >= t0) and (t1 is None or c[0] < t1)]
@@ -879,8 +883,6 @@ def _combo_hits(rx: re.Pattern, doc: Doc, scopes) -> list[tuple[str, float | Non
 def eval_signal_combo(rule, doc: Doc, ctx) -> dict | None:
     """两类信号必须同时成立：任一类单独出现都不告警。字幕与画面 OCR 之间要求落在 window_s 内。"""
     th = rule.get("thresholds", {})
-    if doc.commercial_mode in th.get("skip_modes", []):
-        return None
     groups = rule["signal_groups"]
     scopes = rule["scope"]
     found = {name: _combo_hits(_rx(pats), doc, scopes) for name, pats in groups.items()}
@@ -1021,6 +1023,8 @@ def rule_applicable(rule, doc: Doc) -> bool:
     if "all" not in plats and doc.platform not in plats and doc.platform != "all":
         return False
     if doc.platform in (rule.get("exclude_platforms") or []):
+        return False
+    if doc.commercial_mode in rule.get("thresholds", {}).get("skip_modes", []):
         return False
     need = rule.get("requires")
     if need == "ocr" and "cover" in rule["scope"] and NEEDS["cover"](doc):

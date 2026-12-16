@@ -203,7 +203,7 @@ BASELINE_TEXT = {
 def to_md(r: dict) -> str:
     c = r["coverage"]
     channel = {"video_ocr": "视频画面", "cover_ocr": "封面"}
-    scope = {"ocr": "画面", "cover": "封面", "subtitle": "字幕", "title": "标题", "desc": "正文", "ops": "发布记录", "inputs": "发布声明"}
+    scope = {"ocr": "画面", "cover": "封面", "subtitle": "字幕", "title": "标题", "desc": "正文", "tags": "标签", "ops": "发布记录", "inputs": "发布声明"}
     missing = "、".join(channel[k] for k in r["missing_channels"]) or "无"
     lines = [f"# 第一步 · 脚本取证 {r['verdict']}（{r['platform']}）", "",
              f"字幕 {c['subtitle_cues']} 条，视频抽帧 {c['ocr_frames'] or 0} 张，未查通道 {missing}。"

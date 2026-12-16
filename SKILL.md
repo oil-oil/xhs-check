@@ -4,7 +4,7 @@ description: 为 AI 与科技类视频在小红书、抖音、视频号、B 站�
 license: MIT
 compatibility: 快检、校准和 init 只用 Python 3.10+ 标准库，可跨平台；画面动态度需要 ffmpeg 和 ffprobe；内置画面与封面 OCR 需要 macOS、swiftc 和 Vision，其他系统可导入外部 OCR 结果。只在 macOS 实测。
 metadata:
-  version: "0.10.0"
+  version: "0.11.0"
 ---
 
 # xhs-check
@@ -91,7 +91,8 @@ python3 scripts/preflight_check.py --platform xhs --title "实际标题" --desc 
 - 每条命中都带 `provenance` 和 `confidence_cap_pct`。作者单账号观察和经验启发类规则，在用户自己校准前置信度最高 50%。只有当期核过平台明文（`platform_text`、`platform_policy`）才可到 85%。
 - hard_block 判 BLOCK，要分清平台明文和用户声明的禁令。站外交易引导在 YouTube 和 X 降为 context_warn。provisional 项标为「暂定高风险（样本不足 3 题，非已证实平台红线）」。
 - **商单、硬广与站外拉新**：小红书 `--commercial-mode unreported` 一律 BLOCK（`HB-XHS-UNREPORTED-SPONSOR`，平台明文政策，置信度上限 85%）：商业推广须走蒲公英报备，未报备私单是平台明文高危红线；改法是先报备，或彻底去掉商业利益和硬广卖点改成纯客观体验。非蒲公英笔记里，只有价格/福利促销与强行动号召同时出现（含画面 OCR），才提示 `CW-XHS-HARD-AD-COMBO`（作者观察，校准前置信度上限 50%）。另外，**无论是否走蒲公英报备**，口播或画面 OCR 同时出现外部 App 免费拉新钩子（邀请码、活动页、推广期免费体验、新用户领积分）与注册/下载/去试试等引导动作时，都会提示 `CW-XHS-OFFSITE-ACQUISITION`（经验启发，校准前置信度上限 50%）：蒲公英报备不豁免站外导流，**计划自费投薯条或商业加热时尤其严格，建议整段剪掉并同步剪掉/消音原声**。只提产品名、GitHub、开源工具，或只说一句「可以免费体验」「快去试试」，不触发组合告警。
-- **克制告警**：只对有明确「行动 + 对象 + 去向」或实证支撑的风险提改动。国内外模型名、开发地址、终端日志、普通平台名和自媒体经历，没有导流指令时一律放行，也不要改成缩写。置信度 ≤25% 且有正常反例的弱观察，不列为必改项。原则和证据强度见 [经验原则](references/principles.md)。
+- **小红书 AI 竞品提醒**。标题、正文、标签、字幕或画面 OCR 只要出现豆包（含豆包工作、办公、工作台、爱学）、千问（含通义千问）、腾讯元宝、Qoder、WorkBuddy、CodeBuddy、AI Buddy 等指定产品，`organic` 和 `unreported` 都必须向用户报告 `CW-XHS-AI-COMPETITOR-UNREPORTED`（WARN）。模型名白名单不抵消这条提醒。仅 `--commercial-mode pugongying` 豁免本条。商单请走蒲公英线上合作，非合作内容可改称「国产语音或办公 AI 工具」，同步修改原声和字幕，裁剪或遮盖画面里的产品名。此为作者声明的复核策略，不能据此认定违规或限流。
+- **克制告警**。除上述竞品提醒外，只对有明确「行动 + 对象 + 去向」或实证支撑的风险提改动。国内外模型名、开发地址、终端日志、普通平台名和自媒体经历，没有导流指令时一律放行，也不要改成缩写。置信度 ≤25% 且有正常反例的弱观察，不列为必改项。原则和证据强度见 [经验原则](references/principles.md)。
 - 按 [报告模板](references/report-template.md) 交付：时间、原话或画面、风险解释、最省事的改法、置信度及一句依据。报告里写明证据来源，不把作者账号经验说成平台铁律。
 
 ## 小红书发后发现错误怎么办

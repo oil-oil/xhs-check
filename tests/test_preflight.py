@@ -109,6 +109,83 @@ class TestAICompetitor(Base):
         self.assertNotIn(self.rule_id, self.ids(result))
 
 
+class TestScreenAIVendor(Base):
+    rule_id = "CW-XHS-SCREEN-AI-VENDOR-UNREPORTED"
+
+    def test_screen_ocr_vendors_and_commercial_modes(self):
+        samples = (
+            "阿里云百炼 CosyVoice v3.5 Plus",
+            "百炼语音接口",
+            "cosyvoice-v3.5-plus",
+            "火山引擎 seed-icl-2.0",
+            "MiniMax speech-2.8-hd",
+            "HeyGen heygen-avatar-6-turbo",
+            "Kling 4.0 (kling-4.0-cn)",
+            "HappyWan (happywan-cn)",
+            "Renoise MCP Connection",
+            "Seedance 2.5 (seedance-2.5-cn)",
+            "按官方定价 $0.10/秒",
+            "实扣$0.70，同条实扣$0.35",
+            "标准充值包 $20/1,000 credits",
+            "约 $4.83/分钟",
+        )
+        for text in samples:
+            path = self.tmp / "vendor_ocr.json"
+            path.write_text(json.dumps([{"t": 9, "lines": [[text, [0.25, 0.4, 0.4, 0.03]]]}], ensure_ascii=False), encoding="utf-8")
+            for mode, expected in (("organic", 10), ("unreported", 20), ("pugongying", 0)):
+                with self.subTest(text=text, mode=mode):
+                    code, result = self.check("--ocr-json", str(path), "--commercial-mode", mode)
+                    self.assertEqual(code, expected)
+                    if mode == "pugongying":
+                        self.assertNotIn(self.rule_id, self.ids(result))
+                        continue
+                    self.assertIn(self.rule_id, self.ids(result))
+                    f = next(f for f in result["findings"] if f["rule_id"] == self.rule_id)
+                    self.assertEqual((f["layer"], f["provenance"], f["evidence_level"]),
+                                     ("context_warn", "internal_convention", "作者声明的提醒策略"))
+                    self.assertEqual(f["samples"][0]["scope"], "ocr")
+                    self.assertEqual(f["samples"][0]["time_s"], 9)
+
+    def test_text_channels_whitelisted_and_non_false_positives(self):
+        # 标题、正文、口播提及这些模型名不触发画面 OCR 规则，也不破坏模型名白名单。
+        s = srt(["今天对比 MiniMax 和 Kling", "再看 HeyGen、CosyVoice 和 Seedance"], self.tmp / "vendor.srt")
+        code, result = self.check("--title", "MiniMax vs Kling vs HeyGen 语音视频对比", "--desc", "阿里云百炼 CosyVoice", "--srt", str(s))
+        self.assertEqual(code, 0)
+        self.assertNotIn(self.rule_id, self.ids(result))
+        self.assertIn("WL-MODEL-NAMES", self.ids(result, "whitelisted"))
+
+        # 普通词、成语「千锤百炼」、白名单大模型及其他平台不触发。
+        clean_ocr = self.tmp / "clean_ocr.json"
+        clean_ocr.write_text(json.dumps([
+            {"t": 3, "lines": [["千锤百炼打磨作品", [0.2, 0.3, 0.4, 0.03]], ["Claude GPT Gemini", [0.2, 0.4, 0.4, 0.03]]]},
+        ], ensure_ascii=False), encoding="utf-8")
+        code, result = self.check("--ocr-json", str(clean_ocr))
+        self.assertEqual(code, 0)
+        self.assertNotIn(self.rule_id, self.ids(result))
+
+        vendor_ocr = self.tmp / "douyin_ocr.json"
+        vendor_ocr.write_text(json.dumps([{"t": 3, "lines": [["HeyGen MiniMax 阿里云百炼", [0.2, 0.3, 0.4, 0.03]]]}], ensure_ascii=False), encoding="utf-8")
+        _, douyin_res = self.check("--platform", "douyin", "--ocr-json", str(vendor_ocr))
+        self.assertNotIn(self.rule_id, self.ids(douyin_res))
+
+    def test_own_site_topbar_and_pro_badge_not_forced_redaction(self):
+        frames = [
+            {"t": i * 3.0, "lines": [
+                ["acme-notes.dev/articles/demo", [0.05, 0.02, 0.3, 0.02]],
+                ["Pro 专享 · 已解锁", [0.72, 0.06, 0.14, 0.02]],
+                ["+ Pro 会员", [0.88, 0.06, 0.08, 0.02]],
+                ["正文只讲动作幅度与帧率补帧方法", [0.2, 0.4, 0.6, 0.03]],
+            ]}
+            for i in range(6)
+        ]
+        oj = self.tmp / "topbar.json"
+        oj.write_text(json.dumps(frames, ensure_ascii=False), encoding="utf-8")
+        code, result = self.check("--ocr-json", str(oj), "--title", "数字人动作与补帧技巧")
+        self.assertEqual(code, 0)
+        self.assertNotIn(self.rule_id, self.ids(result))
+        self.assertIn("WL-OWN-SITE-TOPBAR", self.ids(result, "whitelisted"))
+
+
 class TestDesktopScreen(Base):
     edge = "CW-XHS-DESKTOP-EDGE"
     source = "CW-XHS-FILE-SOURCE"

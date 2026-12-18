@@ -22,7 +22,7 @@ ffmpeg -n -ss "$START" -i "$VIDEO" -t 20 -vf fps=2 "$DIR/frame-%03d.jpg"
 
 ## 商单、硬广与站外拉新（小红书）
 
-- 命中 `CW-XHS-AI-COMPETITOR-UNREPORTED` 时必须报告产品名和出现位置，即使同时命中模型名白名单。按作者声明的策略提醒，商单建议走蒲公英，非合作内容可改用通称或遮盖产品名。仅 `pugongying` 跳过此项。
+- 命中 `CW-XHS-AI-COMPETITOR-UNREPORTED` 或 `CW-XHS-SCREEN-AI-VENDOR-UNREPORTED` 时必须报告品牌/型号和出现位置，即使同时命中模型名白名单。后者仅针对非报备评测画面 OCR 裸露（不拦截标题或口播讨论），按需局部遮盖并复查滚动帧；常规自家网站地址栏与顶栏 Pro 徽章归属 `WL-OWN-SITE-TOPBAR`，无需强制遮挡。仅 `pugongying` 跳过这两条。
 - 合作方式以用户声明为准，不从文本反推是否商单。`unreported`（未走蒲公英的私单）直接按平台明文硬拦，85% 档；`pugongying` 已报备，不按未报备硬广检查 `CW-XHS-HARD-AD-COMBO`，但**仍须检查站外免费拉新引导（`CW-XHS-OFFSITE-ACQUISITION`）**。
 - 硬广组合与站外拉新组合都要求两类信号同窗（90 秒内，含字幕与画面 OCR 跨通道）同时成立：
   - 福利/拉新钩子：优惠码、折扣、邀请码、活动页、推广期间、免费体验/试用、新用户领积分、限时免费、套餐价、专属福利等；

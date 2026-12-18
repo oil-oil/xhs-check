@@ -1,6 +1,6 @@
 {
   "schema_version": "0.3.0",
-  "rules_version": "0.11.0",
+  "rules_version": "0.12.0",
   "throttle_diagnosis": {
     "provenance": "heuristic",
     "observe_hours": 2,
@@ -1034,7 +1034,7 @@
       "id": "WL-OWN-SITE-TOPBAR",
       "layer": "falsified_whitelist",
       "lock": true,
-      "title": "常规的自家网站顶栏 / 地址栏 / 会员按钮（非引导）",
+      "title": "常规的自家网站顶栏 / 地址栏 / Pro 徽章与会员按钮（非引导）",
       "platforms": [
         "all"
       ],
@@ -1060,10 +1060,10 @@
       "evidence_level": "作者单账号观察",
       "yield_to_trade": true,
       "counterexamples": [
-        "作者账号多期爆款长期露出自家网站顶栏和会员按钮"
+        "作者账号多期爆款长期露出自家网站顶栏、地址栏与 Pro 徽章"
       ],
-      "rationale": "常规网站顶栏只是界面展示，不是引导；你声明禁止外链的平台除外。",
-      "action_hint": "无需打马赛克。"
+      "rationale": "常规文章页顶部的浏览器地址栏与会员/Pro 专享徽章只是界面展示，不是引导；你声明禁止外链的平台除外。",
+      "action_hint": "无需强制遮挡或打马赛克。"
     },
     {
       "id": "WL-DEV-URLS",
@@ -1267,6 +1267,49 @@
       "counterexamples": [
         "普通英文称呼 my buddy、hey buddy 和单独的 Claude、GPT、Gemini 不触发本条。"
       ]
+    },
+    {
+      "id": "CW-XHS-SCREEN-AI-VENDOR-UNREPORTED",
+      "title": "非报备评测画面裸露第三方 AI 云/模型品牌、型号或美元定价行",
+      "layer": "context_warn",
+      "lock": true,
+      "platforms": [
+        "xhs"
+      ],
+      "scope": [
+        "ocr"
+      ],
+      "requires": "ocr",
+      "provenance": "internal_convention",
+      "evidence_level": "作者声明的提醒策略",
+      "confidence_cap_pct": 50,
+      "detector": "regex",
+      "patterns": [
+        "阿\\s*里\\s*云\\s*百\\s*炼|(?<!千锤)百\\s*炼",
+        "(?<![a-z0-9])cosy\\s*voice(?:[-_ ]?v?[0-9a-z.]+)?(?![a-z])",
+        "火\\s*山\\s*引\\s*擎|(?<![a-z0-9])seed[-_ ]?icl(?:[-_ ]?[0-9.]+)?(?![a-z0-9])",
+        "(?<![a-z0-9])mini\\s*max(?![a-z])|(?<![a-z0-9])speech[-_ ]?2(?:\\.[0-9]+)?[-_ ]?(?:hd|turbo)(?![a-z])",
+        "(?<![a-z0-9])hey\\s*gen(?:[-_ ]?(?:voice|avatar)[-_0-9a-z]*)?(?![a-z])",
+        "(?<![a-z0-9])kling(?:[-_ ]?[0-9.]+(?:[-_ ]?cn)?)?(?![a-z])",
+        "(?<![a-z0-9])happy\\s*wan(?:[-_ ]?cn)?(?![a-z])",
+        "(?<![a-z0-9])renoise(?![a-z])",
+        "(?<![a-z0-9])seedance(?:[-_ ]?[0-9.]+(?:[-_ ]?cn)?)?(?![a-z])",
+        "[$＄]\\s*\\d+(?:\\.\\d+)?\\s*(?:/\\s*(?:秒|分钟|分|次|千字|万字|1,?000|min|sec|s)|(?:每|按)?(?:秒|分钟))|(?:实扣|花掉|官方定价|标准充值包|折合单价).{0,10}[$＄]\\s*\\d+(?:\\.\\d+)?"
+      ],
+      "thresholds": {
+        "skip_modes": [
+          "pugongying"
+        ],
+        "join_lines": true,
+        "min_frames": 1
+      },
+      "rationale": "作者单账号复盘观察：即便口播改用简称，若未走蒲公英报备的小红书实操/对比画面仍在音频卡片、参数表格、正文段落或侧栏裸露第三方 AI 云平台、语音/视频模型品牌与型号或美元定价行（或片尾仍保留站外文字版引导），仍可能伴随露出复核风险。本条仅扫画面 OCR，不拦截标题或口播讨论，也不强制遮挡常规自家网站地址栏与顶栏 Pro 徽章（见 WL-OWN-SITE-TOPBAR）；此为作者声明的复核策略，并非平台明文规则。",
+      "action_hint": "核对非报备评测画面中裸露的第三方 AI 云/模型品牌、型号与美元定价行，按需在对应时间段局部遮盖并复查滚动帧，同时检查片尾是否残留站外文字版引导；若为蒲公英已报备合作，传 --commercial-mode pugongying 跳过本条。常规自家网站地址栏与顶栏 Pro 徽章无需强制遮挡。",
+      "counterexamples": [
+        "仅在标题、正文或口播中提及上述模型名不触发本条。",
+        "常规文章页的自家网站地址栏与顶栏 Pro 徽章归属 WL-OWN-SITE-TOPBAR，不触发本条且无需强制遮挡。",
+        "成语「千锤百炼」、独立无单位的「$20」及单独的 Claude、GPT、Gemini 不触发本条。"
+      ]
     }
   ],
   "changelog": [
@@ -1309,6 +1352,11 @@
       "date": "2026-12-16",
       "rules_version": "0.11.0",
       "change": "小红书标题、正文、标签、字幕或画面 OCR 出现指定 AI 竞品时，organic 和 unreported 均提醒，pugongying 豁免本条。该策略由作者声明。"
+    },
+    {
+      "date": "2026-12-18",
+      "rules_version": "0.12.0",
+      "change": "新增小红书非报备评测画面 OCR 规则 CW-XHS-SCREEN-AI-VENDOR-UNREPORTED，覆盖阿里云百炼、CosyVoice、火山引擎/seed-icl、MiniMax、HeyGen、Kling、HappyWan、Renoise、Seedance 等第三方 AI 云/模型品牌与美元定价行裸露提醒（仅扫画面 OCR，pugongying 豁免），补入单账号复盘经验（口播改简称但画面漏码第三方品牌与定价、片尾保留站外引导仍可能伴随露出风险），并明确常规自家网站地址栏与顶栏 Pro 徽章无需强制遮挡。"
     }
   ]
 }
